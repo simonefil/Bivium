@@ -62,6 +62,7 @@ namespace Bivium.Services
             {
                 operation.Cancellation.Token.ThrowIfCancellationRequested();
                 string destination = plan.ParentPath;
+                bool createdDestination = false;
                 if (plan.ExtractToOwnFolder)
                 {
                     string name = Path.GetFileName(archivePath);
@@ -72,6 +73,7 @@ namespace Bivium.Services
                     destination = Path.Combine(destination, baseName);
                     try
                     {
+                        createdDestination = !Directory.Exists(destination);
                         Directory.CreateDirectory(destination);
                     }
                     catch (UnauthorizedAccessException ex)
@@ -86,6 +88,13 @@ namespace Bivium.Services
                 FileOperationResult result = this._workflowArchives.ExtractArchive(archivePath, destination, (current, total, name) => this.PublishWorkspaceExecutionState(operation, current, total, "Extracting"), operation.Cancellation.Token);
                 if (!result.Success)
                     return result;
+                // The archive own folder is created here, not by the extraction: defaults go on it last, as on the extracted folders
+                if (createdDestination)
+                {
+                    FileOperationResult permissions = this._workflowPermissions.ApplyDefaultCreationPermissions(destination, true, operation.Cancellation.Token);
+                    if (!permissions.Success)
+                        return permissions;
+                }
                 processed++;
                 this.PublishWorkspaceOperationProgress(operation, processed, 0);
             }
