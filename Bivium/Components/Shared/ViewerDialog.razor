@@ -1,0 +1,20 @@
+@namespace Bivium.Components.Shared
+@inherits DesktopWindowBase
+
+<DesktopWindowFrame Prefix="@this.Prefix" Icon="@ViewerMediaTypes.GetIcon(this.GetTitle())" Title="@this.GetTitle()" Window="@this._window" Visible="@this._isVisible" IsActive="@this.IsActive"
+                    OnMinimize="this.MinimizeAsync" OnClose="this.CloseAsync">
+    <div class="viewer-body">
+        <div id="viewer-stage" class="viewer-stage" tabindex="0" role="group" aria-label="Media" data-focus-key="viewer-stage"></div>
+        <div class="viewer-unavailable" role="status">
+            <RadzenText TextStyle="TextStyle.Body1" class="rz-m-0" Text="Preview not available" />
+            <RadzenButton Text="Download" Icon="download" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="this.DownloadAsync" Disabled="@(!this._fileExists)" data-focus-key="viewer-unavailable-download" />
+        </div>
+        <RadzenButton class="viewer-nav viewer-nav-previous" Icon="chevron_left" ButtonStyle="ButtonStyle.Light" Click="@(() => this.OnViewerNavigate(-1))" Disabled="@(this.GetNeighbor(-1) == null)" aria-label="Previous file" data-focus-key="viewer-previous" />
+        <RadzenButton class="viewer-nav viewer-nav-next" Icon="chevron_right" ButtonStyle="ButtonStyle.Light" Click="@(() => this.OnViewerNavigate(1))" Disabled="@(this.GetNeighbor(1) == null)" aria-label="Next file" data-focus-key="viewer-next" />
+    </div>
+
+    <div class="viewer-statusbar bivium-modeless-statusbar rz-py-2 rz-ps-2">
+        <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0" Text="@this.GetStatusText()" />
+        <RadzenButton Text="Download" Icon="download" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="this.DownloadAsync" Disabled="@(!this._fileExists)" data-focus-key="viewer-download" />
+    </div>
+</DesktopWindowFrame>

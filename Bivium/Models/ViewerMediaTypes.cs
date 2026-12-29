@@ -1,0 +1,78 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace Bivium.Models
+{
+    /// <summary>
+    /// Formats opened by the media viewer, shared by commands, navigation and HTTP endpoint
+    /// </summary>
+    public static class ViewerMediaTypes
+    {
+        #region Constants
+
+        /// <summary>
+        /// Content type of the only format that can carry active content
+        /// </summary>
+        public const string SVG_CONTENT_TYPE = "image/svg+xml";
+
+        /// <summary>
+        /// Content type by extension; ".ts" is absent because it belongs to TypeScript sources
+        /// </summary>
+        private static readonly Dictionary<string, string> CONTENT_TYPES = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { ".jpg", "image/jpeg" },
+            { ".jpeg", "image/jpeg" },
+            { ".png", "image/png" },
+            { ".gif", "image/gif" },
+            { ".webp", "image/webp" },
+            { ".avif", "image/avif" },
+            { ".svg", SVG_CONTENT_TYPE },
+            { ".bmp", "image/bmp" },
+            { ".ico", "image/x-icon" },
+            { ".heic", "image/heic" },
+            { ".tiff", "image/tiff" },
+            { ".tif", "image/tiff" },
+            { ".mp4", "video/mp4" },
+            { ".m4v", "video/mp4" },
+            { ".mov", "video/quicktime" },
+            { ".webm", "video/webm" },
+            { ".ogv", "video/ogg" },
+            { ".mkv", "video/x-matroska" }
+        };
+
+        #endregion
+
+        #region Public Methods
+
+        /// <summary>
+        /// Resolves the content type of a viewer format
+        /// </summary>
+        /// <param name="fileName">File name or path</param>
+        /// <param name="contentType">Content type to serve, or null when the format is not supported</param>
+        /// <returns>True for a viewer format</returns>
+        public static bool TryGetContentType(string fileName, out string contentType)
+        {
+            return CONTENT_TYPES.TryGetValue(Path.GetExtension(fileName ?? ""), out contentType);
+        }
+
+        /// <summary>
+        /// Checks whether a file is a video of the viewer
+        /// </summary>
+        /// <param name="fileName">File name or path</param>
+        /// <returns>True for a video format</returns>
+        public static bool IsVideo(string fileName)
+        {
+            return TryGetContentType(fileName, out string contentType) && contentType.StartsWith("video/", StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Chooses the icon of the viewer for a file
+        /// </summary>
+        /// <param name="fileName">File name or path</param>
+        /// <returns>Material icon name</returns>
+        public static string GetIcon(string fileName) => IsVideo(fileName) ? "movie" : "image";
+
+        #endregion
+    }
+}

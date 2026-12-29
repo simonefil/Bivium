@@ -1,8 +1,51 @@
-/* Shared titlebar of the modeless windows (editor, renamer, terminal). */
+/* Windows rendered by DesktopWindowFrame (editor, renamer, viewer). */
+.bivium-modeless-window {
+    display: none;
+    position: fixed;
+    z-index: var(--bivium-floating-window-zindex);
+    flex-direction: column;
+    min-width: min(40ch, calc(100vw - 1rem));
+    max-width: calc(100vw - 1rem);
+    max-height: calc(100vh - 1rem);
+    box-sizing: border-box;
+}
+
+.bivium-modeless-window.visible { display: flex; }
+
+.bivium-modeless-statusbar {
+    display: flex;
+    /* Keeps the actions clear of the corner resize grip */
+    padding-inline-end: var(--bivium-resize-handle-size);
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+}
+
+.bivium-modeless-resize-handle {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    width: 28px;
+    height: 28px;
+    padding: 0 2px 2px 0;
+    box-sizing: border-box;
+    cursor: se-resize;
+    user-select: none;
+}
+
+/* Titlebar shared with the terminal window. */
 .bivium-native-window-titlebar {
     display: flex;
     min-width: 0;
     border-block-end: var(--rz-border-normal);
+    box-sizing: border-box;
+    cursor: move;
+    user-select: none;
+    flex-shrink: 0;
 }
 
 .bivium-native-window-titlebar:not(.rz-background-color-primary) {

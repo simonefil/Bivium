@@ -1,17 +1,11 @@
-/* Modeless geometry and groups only: Radzen owns control and grid chrome. */
+/* Geometry of the renamer window and its groups; the shared chrome is in windows.css. */
 .renamer-window {
-    display: none;
-    position: fixed;
     left: 5vw;
     top: 5vh;
     width: 90vw;
     height: 90vh;
-    z-index: var(--bivium-floating-window-zindex);
-    flex-direction: column;
     min-height: 20lh;
 }
-
-.renamer-window.visible { display: flex; }
 
 .renamer-body {
     display: flex;
@@ -116,31 +110,6 @@
     gap: 0.25rem;
     flex: 1;
     min-width: 0;
-}
-
-.renamer-statusbar {
-    display: flex;
-    /* Keeps the actions clear of the corner resize grip */
-    padding-inline-end: var(--bivium-resize-handle-size);
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.5rem;
-    flex-shrink: 0;
-}
-
-.renamer-resize-handle {
-    position: absolute;
-    bottom: 0;
-    right: 0;
-    display: flex;
-    align-items: flex-end;
-    justify-content: flex-end;
-    width: 28px;
-    height: 28px;
-    padding: 0 2px 2px 0;
-    box-sizing: border-box;
-    cursor: se-resize;
-    user-select: none;
 }
 
 @media (max-width: 767px) {

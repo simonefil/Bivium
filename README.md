@@ -22,6 +22,8 @@ Runs on Linux, Windows and macOS. Accessible from any browser.
 
 **Built-in editor** powered by Monaco Editor with syntax highlighting for 40+ file types, including common languages (C#, Python, Go, Rust, TypeScript, etc.) and configuration formats (JSON, YAML, Dockerfile, etc.).
 
+**Image and video viewer** (Enter, double click or F3) — moves through the images and videos of the folder with the side arrows, the Left/Right keys or a swipe. Double click, wheel and pinch zoom images. Formats: JPG, PNG, GIF, WebP, AVIF, SVG, BMP, ICO, HEIC, TIFF, MP4, M4V, MOV, WebM, OGV and MKV, as far as the browser can decode them.
+
 **Persistent built-in terminal** (F12) — terminal processes, tabs and up to 100 MB of output per tab survive browser and network disconnections while Bivium remains running. Long histories remain responsive.
 
 **Archive support** — extract and create archives in ZIP, TAR, TAR.GZ, TAR.BZ2, TAR.XZ and TAR.ZST formats, with progress tracking.
@@ -41,6 +43,7 @@ Runs on Linux, Windows and macOS. Accessible from any browser.
 | Backspace | Go to parent directory |
 | F2 | Rename |
 | Ctrl+F2 | Advanced Rename |
+| F3 | View image or video |
 | F4 | Edit in Monaco editor |
 | Shift+F4 | New file |
 | F5 | Refresh panel |

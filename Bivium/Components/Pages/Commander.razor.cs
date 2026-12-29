@@ -220,6 +220,21 @@ namespace Bivium.Components.Pages
         private EditorDialog _editorDialog;
 
         /// <summary>
+        /// Reference to the media viewer component
+        /// </summary>
+        private ViewerDialog _viewerDialog;
+
+        /// <summary>
+        /// Folder of the files listed for the viewer
+        /// </summary>
+        private string _viewerFolder = "";
+
+        /// <summary>
+        /// Viewable files of the folder in the panel order, kept when the panel moves elsewhere
+        /// </summary>
+        private IReadOnlyList<FileSystemEntry> _viewerFiles = Array.Empty<FileSystemEntry>();
+
+        /// <summary>
         /// Reference to upload dialog component
         /// </summary>
         private UploadDialog _uploadDialog;
@@ -323,6 +338,11 @@ namespace Bivium.Components.Pages
         /// Whether the cursor file has an editable extension (for Monaco editor)
         /// </summary>
         private bool _contextMenuIsEditable = false;
+
+        /// <summary>
+        /// Whether the cursor file can be opened by the media viewer
+        /// </summary>
+        private bool _contextMenuIsViewable = false;
 
         /// <summary>
         /// Single panel mode (hides right panel)
@@ -494,8 +514,7 @@ namespace Bivium.Components.Pages
             if (this._scrollAfterRender)
             {
                 this._scrollAfterRender = false;
-                if (this._jsModule != null)
-                    await this._jsModule.InvokeVoidAsync("scrollCursorIntoView", this.GetActivePanel().CursorIndex);
+                await this.ScrollCursorIntoViewAsync(this._activePanel, this.GetActivePanel().CursorIndex);
             }
 
             this.ScheduleOperationProgress();
@@ -748,6 +767,7 @@ namespace Bivium.Components.Pages
                 }
                 if (this._editorDialog == null || !await this._editorDialog.FlushForHandoffAsync(cancellation.Token)
                     || this._renamerDialog == null || !await this._renamerDialog.FlushForHandoffAsync(cancellation.Token)
+                    || this._viewerDialog == null || !await this._viewerDialog.FlushForHandoffAsync(cancellation.Token)
                     || this._terminalPanel == null || !await this._terminalPanel.FlushForHandoffAsync(cancellation.Token))
                     throw new InvalidOperationException("A desktop window is still initializing or has a non-transferable workflow. Retry activation.");
                 if (!await this._jsModule.InvokeAsync<bool>("flushDesktopPublications", cancellation.Token, id))
@@ -1172,12 +1192,19 @@ namespace Bivium.Components.Pages
         }
 
         /// <summary>
+        /// Returns a panel from its index
+        /// </summary>
+        /// <param name="panelIndex">0 for the left panel, 1 for the right one</param>
+        /// <returns>Panel state</returns>
+        private PanelState GetPanel(int panelIndex) => panelIndex == 0 ? this._leftPanel : this._rightPanel;
+
+        /// <summary>
         /// Returns the currently active panel state
         /// </summary>
         /// <returns>Active panel state</returns>
         private PanelState GetActivePanel()
         {
-            PanelState result = this._activePanel == 0 ? this._leftPanel : this._rightPanel;
+            PanelState result = this.GetPanel(this._activePanel);
             return result;
         }
 
@@ -1762,7 +1789,7 @@ namespace Bivium.Components.Pages
                         }
                         else
                         {
-                            this.OpenEditor(entry, true);
+                            this.OpenFile(entry, panel);
                         }
                     }
                     return;
@@ -1874,6 +1901,7 @@ namespace Bivium.Components.Pages
             this._contextMenuIsDirectory = draft.IsDirectory;
             this._contextMenuIsArchive = draft.IsArchive;
             this._contextMenuIsEditable = draft.IsEditable;
+            this._contextMenuIsViewable = draft.IsViewable;
             this._contextMenuHasSelection = draft.HasSelection;
             this._contextMenuIsMultiSelection = draft.IsMultiSelection;
             this._contextMenuArchiveBaseName = draft.ArchiveBaseName;
@@ -1927,6 +1955,7 @@ namespace Bivium.Components.Pages
             this._contextMenuIsDirectory = false;
             this._contextMenuIsArchive = false;
             this._contextMenuIsEditable = false;
+            this._contextMenuIsViewable = false;
             this._contextMenuArchiveBaseName = "";
 
             List<string> selectedArchivePaths = this.GetSelectedArchivePaths(active);
@@ -1950,17 +1979,8 @@ namespace Bivium.Components.Pages
 
                 if (!entry.IsDirectory && selectedArchivePaths.Count == 0)
                 {
-                    // Check if the file extension is editable by Monaco
-                    string ext = Path.GetExtension(entry.Name).ToLowerInvariant();
-                    List<string> editableExtensions = this._settings.CurrentValue.EditableExtensions;
-                    for (int i = 0; i < editableExtensions.Count; i++)
-                    {
-                        if (editableExtensions[i].ToLowerInvariant() == ext)
-                        {
-                            this._contextMenuIsEditable = true;
-                            break;
-                        }
-                    }
+                    this._contextMenuIsEditable = this.HasEditableExtension(entry);
+                    this._contextMenuIsViewable = this.IsViewableEntry(entry);
 
                     // Check if it's an archive
                     this._contextMenuIsArchive = this._archiveService.IsArchive(entry.FullPath);
@@ -1975,7 +1995,7 @@ namespace Bivium.Components.Pages
             WorkspaceContextMenuDraft previous = this._workspaceService.GetContextMenuDraft(this.GetClientToken());
             string focusedPath = this.CreatePanelSnapshot(active).FocusedPath;
             ImmutableArray<WorkspaceContextEntry> entries = active.Entries.Where(entry => active.SelectedPaths.Contains(entry.FullPath) || entry.FullPath == focusedPath).Select(entry => new WorkspaceContextEntry(entry.FullPath, entry.Name, entry.IsDirectory)).ToImmutableArray();
-            WorkspaceContextMenuDraft draft = new WorkspaceContextMenuDraft(previous?.Revision ?? 0, Guid.NewGuid(), true, panelIndex, active.CurrentPath, focusedPath, active.SelectedPaths.ToImmutableArray(), entries, args.X, args.Y, this._contextMenuIsDirectory, this._contextMenuIsArchive, this._contextMenuIsEditable, this._contextMenuHasSelection, this._contextMenuIsMultiSelection, this._contextMenuArchiveBaseName);
+            WorkspaceContextMenuDraft draft = new WorkspaceContextMenuDraft(previous?.Revision ?? 0, Guid.NewGuid(), true, panelIndex, active.CurrentPath, focusedPath, active.SelectedPaths.ToImmutableArray(), entries, args.X, args.Y, this._contextMenuIsDirectory, this._contextMenuIsArchive, this._contextMenuIsEditable, this._contextMenuHasSelection, this._contextMenuIsMultiSelection, this._contextMenuArchiveBaseName, IsViewable: this._contextMenuIsViewable);
             this._contextDraft = this._workspaceService.PublishContextMenuDraft(this.GetClientToken(), draft);
             this._contextMenuVisible = this._contextDraft != null;
         }
@@ -2016,6 +2036,8 @@ namespace Bivium.Components.Pages
                 result.Add(new DesktopWindowState("editor-window", workspace.Desktop.EditorTitle, "edit", windows.Editor.Minimized, windows.Editor.Visible && activeWindowId == "editor-window", false));
             if (workspace.Desktop.RenamerId != Guid.Empty)
                 result.Add(new DesktopWindowState("renamer-window", "Advanced Rename", "drive_file_rename_outline", windows.Renamer.Minimized, windows.Renamer.Visible && activeWindowId == "renamer-window", false));
+            if (workspace.Desktop.ViewerId != Guid.Empty)
+                result.Add(new DesktopWindowState("viewer-window", workspace.Desktop.ViewerTitle, ViewerMediaTypes.GetIcon(workspace.Desktop.ViewerTitle), windows.Viewer.Minimized, windows.Viewer.Visible && activeWindowId == "viewer-window", false));
             return result;
         }
 
@@ -2037,7 +2059,12 @@ namespace Bivium.Components.Pages
                 order = windows.Editor.MruOrder;
             }
             if (windows.Renamer.Visible && windows.Renamer.MruOrder >= order)
+            {
                 id = "renamer-window";
+                order = windows.Renamer.MruOrder;
+            }
+            if (windows.Viewer.Visible && windows.Viewer.MruOrder >= order)
+                id = "viewer-window";
             return id;
         }
 
@@ -2068,6 +2095,10 @@ namespace Bivium.Components.Pages
                 case "renamer-window":
                     if (this._renamerDialog != null)
                         await this._renamerDialog.RestoreAsync();
+                    break;
+                case "viewer-window":
+                    if (this._viewerDialog != null)
+                        await this._viewerDialog.RestoreAsync();
                     break;
             }
         }
@@ -2139,6 +2170,7 @@ namespace Bivium.Components.Pages
             Add("delete", "Delete", "Delete", idle && target);
             Add("rename", "Rename", "F2", idle && single != null);
             Add("advanced-rename", "Advanced Rename...", "Ctrl+F2", idle && target && renameTargets && !renamerVisible);
+            Add("view", "View", "F3", idle && this.IsViewableEntry(single));
             Add("edit", "Edit", "F4", idle && editable && !editorVisible);
             Add("permissions", "Permissions", "Ctrl+P", idle && single != null);
             Add("properties", "Properties", "Alt+Enter", idle && single != null);
@@ -2150,7 +2182,7 @@ namespace Bivium.Components.Pages
             Add("refresh", "Refresh", "F5", idle && !string.IsNullOrEmpty(active.CurrentPath));
             Add("panels", this._singlePanelMode ? "Dual Panel" : "Single Panel", "Ctrl+O", idle);
             Add("switch-panel", "Switch panel", "Tab", idle && !this._singlePanelMode);
-            Add("open", "Open", "Enter", idle && focused != null && (focused.IsDirectory || (!editorVisible && this.IsEditableEntry(focused))));
+            Add("open", "Open", "Enter", idle && focused != null && (focused.IsDirectory || this.IsViewableEntry(focused) || (!editorVisible && this.IsEditableEntry(focused))));
             Add("parent", "Parent folder", "Backspace", idle && !string.IsNullOrEmpty(active.CurrentPath) && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(active.CurrentPath)) != null);
             Add("context-menu", "Context menu", "Shift+F10", idle && focused != null);
             Add("terminal", "Terminal", "F12", ready && !blockingConfirmation && this._workspaceConfirmationLifetime == null && !this._keyboardModal);
@@ -2177,8 +2209,23 @@ namespace Bivium.Components.Pages
         /// <returns>True if compatible with the existing editor policy</returns>
         private bool IsEditableEntry(FileSystemEntry entry)
         {
-            return entry != null && !entry.IsDirectory && entry.SizeBytes <= MAX_EDITOR_SIZE
-                && this._settings.CurrentValue.EditableExtensions.Any(extension => string.Equals(extension, Path.GetExtension(entry.Name), StringComparison.OrdinalIgnoreCase));
+            return entry != null && !entry.IsDirectory && entry.SizeBytes <= MAX_EDITOR_SIZE && this.HasEditableExtension(entry);
+        }
+
+        /// <summary>Checks a file against the configured editor extensions</summary>
+        /// <param name="entry">Already loaded entry</param>
+        /// <returns>True if the extension is editable</returns>
+        private bool HasEditableExtension(FileSystemEntry entry)
+        {
+            return this._settings.CurrentValue.EditableExtensions.Any(extension => string.Equals(extension, Path.GetExtension(entry.Name), StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>Checks whether the media viewer opens an entry</summary>
+        /// <param name="entry">Already loaded entry, or null</param>
+        /// <returns>True for a file in a viewer format</returns>
+        private bool IsViewableEntry(FileSystemEntry entry)
+        {
+            return entry != null && !entry.IsDirectory && ViewerMediaTypes.TryGetContentType(entry.Name, out _);
         }
 
         /// <summary>Opens About through the same entry used by the keyboard</summary>
@@ -2193,7 +2240,7 @@ namespace Bivium.Components.Pages
         }
 
         /// <summary>
-        /// Activates the focused entry using Explorer directory/editor behavior
+        /// Activates the focused entry using Explorer directory/viewer/editor behavior
         /// </summary>
         private void DoOpen()
         {
@@ -2209,8 +2256,87 @@ namespace Bivium.Components.Pages
             }
             else
             {
-                this.OpenEditor(entry, true);
+                this.OpenFile(entry, active);
             }
+        }
+
+        /// <summary>
+        /// Opens a file with the viewer when it is an image or a video, otherwise with the editor
+        /// </summary>
+        /// <param name="entry">Activated file</param>
+        /// <param name="panel">Panel listing the file</param>
+        private void OpenFile(FileSystemEntry entry, PanelState panel)
+        {
+            if (this.IsViewableEntry(entry))
+                this.OpenViewer(entry, panel);
+            else
+                this.OpenEditor(entry, true);
+        }
+
+        /// <summary>
+        /// Opens the selected image or video in the viewer
+        /// </summary>
+        private void DoView()
+        {
+            if (!this.CanExecuteCommand("view"))
+                return;
+            PanelState active = this.GetActivePanel();
+            FileSystemEntry entry = this.GetSingleTargetEntry(active, "View");
+            if (entry != null)
+                this.OpenViewer(entry, active);
+        }
+
+        /// <summary>
+        /// Shows an image or a video in the single viewer
+        /// </summary>
+        /// <param name="entry">File to show</param>
+        /// <param name="panel">Panel listing the file</param>
+        private void OpenViewer(FileSystemEntry entry, PanelState panel)
+        {
+            if (!this.IsCommandWorkflowAvailable() || !this.CanMutateWorkspace())
+                return;
+            int position = panel.Entries.Where(this.IsViewableEntry).ToList().IndexOf(entry);
+            this._viewerDialog.Show(entry.FullPath, panel == this._leftPanel ? 0 : 1, position);
+        }
+
+        /// <summary>
+        /// Lists the files the viewer moves through, following the panel as long as it shows their folder
+        /// </summary>
+        /// <returns>Images and videos in the panel order</returns>
+        private IReadOnlyList<FileSystemEntry> GetViewerFiles()
+        {
+            ViewerSessionSnapshot session = this._workspaceService.GetViewerSession(this.GetClientToken());
+            if (session == null || !this._panelsInitialized)
+                return Array.Empty<FileSystemEntry>();
+            string folder = Path.GetDirectoryName(session.FilePath);
+            PanelState panel = this.GetPanel(session.PanelIndex);
+            if (!string.IsNullOrEmpty(panel.CurrentPath) && this.AreSamePath(panel.CurrentPath, folder))
+            {
+                this._viewerFiles = panel.Entries.Where(this.IsViewableEntry).ToList();
+            }
+            else if (this._viewerFolder != folder)
+            {
+                List<FileSystemEntry> files = this._fileSystemService.GetDirectoryContents(folder).Where(this.IsViewableEntry).ToList();
+                files.Sort(this.GetComparer(panel.CurrentSort));
+                this._viewerFiles = files;
+            }
+            this._viewerFolder = folder;
+            return this._viewerFiles;
+        }
+
+        /// <summary>
+        /// Moves cursor and selection of the panel to the file reached in the viewer
+        /// </summary>
+        /// <param name="session">Viewer session after the navigation</param>
+        private async System.Threading.Tasks.Task HandleViewerNavigated(ViewerSessionSnapshot session)
+        {
+            PanelState panel = this.GetPanel(session.PanelIndex);
+            int index = this.FindPanelEntryIndex(panel, session.FilePath);
+            if (index < 0)
+                return;
+            this.MoveSelectionFocus(panel, index, false);
+            this.StateHasChanged();
+            await this.ScrollCursorIntoViewAsync(session.PanelIndex, index);
         }
 
         /// <summary>
@@ -2238,23 +2364,11 @@ namespace Bivium.Components.Pages
             if (entry == null || entry.IsDirectory)
                 return;
 
-            string extension = Path.GetExtension(entry.Name).ToLowerInvariant();
-            List<string> editableExtensions = this._settings.CurrentValue.EditableExtensions;
-            bool isEditable = false;
-            for (int i = 0; i < editableExtensions.Count; i++)
-            {
-                if (editableExtensions[i].ToLowerInvariant() == extension)
-                {
-                    isEditable = true;
-                    break;
-                }
-            }
-
-            if (!isEditable)
+            if (!this.HasEditableExtension(entry))
             {
                 if (!silentPolicyRejection)
                 {
-                    this.BeginWorkspaceConfirmation(WorkspaceWorkflowKind.EditorAlert, "Edit", "Extension '" + extension + "' is not in the editable extensions list.");
+                    this.BeginWorkspaceConfirmation(WorkspaceWorkflowKind.EditorAlert, "Edit", "Extension '" + Path.GetExtension(entry.Name).ToLowerInvariant() + "' is not in the editable extensions list.");
                 }
                 return;
             }
@@ -2458,7 +2572,7 @@ namespace Bivium.Components.Pages
             if (operation.Kind == WorkspaceWorkflowKind.DeleteEntries && this._workspaceWorkflow?.OperationId == operation.Id)
             {
                 WorkspaceWorkflowInvocation invocation = this._workspaceWorkflow.InvocationParameters;
-                PanelState panel = invocation.PanelIndex == 0 ? this._leftPanel : this._rightPanel;
+                PanelState panel = this.GetPanel(invocation.PanelIndex);
                 if (this.AreSamePath(panel.CurrentPath, invocation.ParentPath))
                 {
                     panel.SelectedPaths.Clear();
@@ -2478,7 +2592,7 @@ namespace Bivium.Components.Pages
             if (operation.Phase == WorkspaceOperationPhase.Succeeded && this._workspaceWorkflow?.OperationId == operation.Id)
             {
                 WorkspaceWorkflowInvocation invocation = this._workspaceWorkflow.InvocationParameters;
-                PanelState panel = invocation.PanelIndex == 0 ? this._leftPanel : this._rightPanel;
+                PanelState panel = this.GetPanel(invocation.PanelIndex);
                 if (this.AreSamePath(panel.CurrentPath, invocation.ParentPath))
                 {
                     for (int i = 0; i < panel.Entries.Count; i++)
@@ -2556,14 +2670,25 @@ namespace Bivium.Components.Pages
                 }
                 else
                 {
-                    // Download single file
-                    url = "/api/FileTransfer/download?path=" + Uri.EscapeDataString(entry.FullPath);
+                    this.DownloadFile(entry.FullPath);
+                    return;
                 }
             }
 
-            // Trigger download via JS navigation
-            _ = this.JSRuntime.InvokeVoidAsync("open", url, "_blank");
+            this.StartDownload(url);
         }
+
+        /// <summary>
+        /// Downloads a single file
+        /// </summary>
+        /// <param name="path">Full file path</param>
+        private void DownloadFile(string path) => this.StartDownload("/api/FileTransfer/download?path=" + Uri.EscapeDataString(path));
+
+        /// <summary>
+        /// Triggers a download via JS navigation
+        /// </summary>
+        /// <param name="url">Download URL</param>
+        private void StartDownload(string url) => _ = this.JSRuntime.InvokeVoidAsync("open", url, "_blank");
 
         /// <summary>
         /// Shows the upload dialog for the active panel directory
@@ -3347,6 +3472,14 @@ namespace Bivium.Components.Pages
                 return;
             }
 
+            // F3: view image or video
+            if (key == "F3" && !ctrl && !shift && !alt)
+            {
+                this.DoView();
+                this.StateHasChanged();
+                return;
+            }
+
             // F4: edit file
             if (key == "F4" && !ctrl && !shift && !alt)
             {
@@ -3723,6 +3856,17 @@ namespace Bivium.Components.Pages
                 return key;
 
             return currentPrefix + key;
+        }
+
+        /// <summary>
+        /// Scrolls the cursor row of a rendered panel into view
+        /// </summary>
+        /// <param name="panelIndex">Panel (0=left, 1=right)</param>
+        /// <param name="cursorIndex">Cursor index</param>
+        private async System.Threading.Tasks.Task ScrollCursorIntoViewAsync(int panelIndex, int cursorIndex)
+        {
+            if (this._jsModule != null)
+                await this._jsModule.InvokeVoidAsync("scrollCursorIntoView", panelIndex == 0 ? "left" : "right", cursorIndex);
         }
 
         /// <summary>

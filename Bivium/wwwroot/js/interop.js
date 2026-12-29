@@ -197,7 +197,8 @@ const FLOATING_WINDOW_FOCUS_SELECTOR = [
     '.monaco-editor textarea',
     '.renamer-body input:not([disabled])',
     '.renamer-body select:not([disabled])',
-    '.renamer-body button:not([disabled])'
+    '.renamer-body button:not([disabled])',
+    '.viewer-stage'
 ].join(', ');
 const FLOATING_WINDOW_MANAGER_KEY = Symbol.for('bivium.floatingWindowManager');
 
@@ -494,6 +495,23 @@ export function isTopVisibleFloatingWindow(windowId, sequence = null) {
         !isBlockingModalOpen() && getTopVisibleFloatingWindow()?.id === windowId;
 }
 
+const SEMANTIC_CONTROL_SELECTOR = '[role="combobox"], [role="listbox"], [role="spinbutton"], [role="slider"], [role="tab"], .rz-column-picker';
+const NATIVE_KEY_OWNER_SELECTOR = 'button, a, input, textarea, select, [contenteditable], [role="button"], [role="menu"], [role="menuitem"], [role="tree"], [role="treeitem"], .rz-tree, .radzen-panel-tree, .rz-menu, .rz-navigation-item, ' + SEMANTIC_CONTROL_SELECTOR;
+const DIALOG_LAYER_SELECTOR = '[aria-modal="true"], .rz-dialog-wrapper, .rz-dialog-mask, .rz-context-menu';
+
+/** Returns true while a dialog or a context menu is on screen. */
+function isDialogLayerVisible() {
+    return Array.from(document.querySelectorAll(DIALOG_LAYER_SELECTOR)).some(isVisibleElement);
+}
+
+/** Keys without modifiers belong to the file surface when no native control, dialog or menu owns them. */
+export function isFileSurfaceFocused() {
+    const active = document.activeElement;
+    if (isDialogLayerVisible() || active?.closest?.(NATIVE_KEY_OWNER_SELECTOR)) return false;
+    return Boolean(active?.closest?.('.radzen-panel-filelist, .radzen-file-grid-host') ||
+        ((!active || active === document.body) && document.querySelector('.radzen-file-panel.active')));
+}
+
 /**
  * Register global keyboard event listener
  * @param {object} dotNetRef - .NET DotNetObjectReference for callbacks
@@ -505,9 +523,6 @@ export function captureKeyboard(dotNetRef) {
     let contextFrame = 0;
     let lastContext = '';
     let pendingContext = Promise.resolve();
-    const semanticControlSelector = '[role="combobox"], [role="listbox"], [role="spinbutton"], [role="slider"], [role="tab"], .rz-column-picker';
-    const nativeOwnerSelector = 'button, a, input, textarea, select, [contenteditable], [role="button"], [role="menu"], [role="menuitem"], [role="tree"], [role="treeitem"], .rz-tree, .radzen-panel-tree, .rz-menu, .rz-navigation-item, ' + semanticControlSelector;
-    const dialogSelector = '[aria-modal="true"], .rz-dialog-wrapper, .rz-dialog-mask, .rz-context-menu';
 
     function reportContext() {
         contextFrame = 0;
@@ -520,17 +535,14 @@ export function captureKeyboard(dotNetRef) {
             (terminalWindow.contains(activeEl) || activeEl?.closest?.('.terminal-body'));
         const inEditor = editorWindow && editorWindow.classList.contains('visible') &&
             (editorWindow.contains(activeEl) || activeEl?.closest?.('#monaco-container'));
-        const hasDialog = Array.from(document.querySelectorAll(dialogSelector)).some(isVisibleElement);
-        const semanticOwner = activeEl?.closest?.(semanticControlSelector);
-        const nativeOwner = activeEl?.closest?.(nativeOwnerSelector);
-        const fileSurface = activeEl?.closest?.('.radzen-panel-filelist, .radzen-file-grid-host');
-        const workspaceBody = (!activeEl || activeEl === document.body) && document.querySelector('.radzen-file-panel.active');
+        const semanticOwner = activeEl?.closest?.(SEMANTIC_CONTROL_SELECTOR);
+        const nativeOwner = activeEl?.closest?.(NATIVE_KEY_OWNER_SELECTOR);
         const input = activeEl && ['INPUT', 'TEXTAREA'].includes(activeEl.tagName);
         const inputInDialog = input && activeEl.closest('.renamer-window');
-        const available = !modal && !inTerminal && !inEditor && !hasDialog && !semanticOwner;
+        const available = !modal && !inTerminal && !inEditor && !isDialogLayerVisible() && !semanticOwner;
         const general = Boolean(available && !input);
         const control = Boolean(available && (!input || !inputInDialog));
-        const navigation = Boolean(general && !nativeOwner && (fileSurface || workspaceBody));
+        const navigation = Boolean(general && isFileSurfaceFocused());
         const panelSwitch = Boolean(general && !nativeOwner && activeEl?.closest?.('.radzen-panel-filelist'));
         const values = [general, control, navigation, panelSwitch, !modal, modal, getTopVisibleFloatingWindow()?.id || ''];
         const signature = values.join('|');
@@ -550,7 +562,7 @@ export function captureKeyboard(dotNetRef) {
 
     document.addEventListener('focusin', scheduleContext, { signal: eventController.signal });
     document.addEventListener('focusout', scheduleContext, { signal: eventController.signal });
-    const contextLayerSelector = dialogSelector + ', dialog, .terminal-window, .editor-window, .renamer-window';
+    const contextLayerSelector = DIALOG_LAYER_SELECTOR + ', dialog, .terminal-window, .bivium-modeless-window';
     const contextObserver = new MutationObserver(function (records) {
         if (records.some(function (record) {
             if (record.type === 'attributes') return record.target.matches(contextLayerSelector);
@@ -619,26 +631,21 @@ export function captureKeyboard(dotNetRef) {
         }
 
         // If a dialog overlay is visible, let the dialog handle keyboard events
-        const hasDialog = Array.from(document.querySelectorAll(dialogSelector)).some(function (element) {
-            const style = globalThis.getComputedStyle(element);
-            return style.display !== 'none' && style.visibility !== 'hidden' && element.getClientRects().length > 0;
-        });
-        if (hasDialog || isBlockingModalOpen()) {
+        if (isDialogLayerVisible() || isBlockingModalOpen()) {
             return;
         }
 
-        const nativeOwner = activeEl?.closest?.(nativeOwnerSelector);
+        // The viewer has no text to search and no parent folder: typed characters do not move the panel behind it
+        if (!ctrl && !alt && !e.metaKey && (key.length === 1 || key === 'Backspace') && activeEl?.closest?.('.viewer-window')) return;
+
+        const nativeOwner = activeEl?.closest?.(NATIVE_KEY_OWNER_SELECTOR);
         // Semantic input widgets own their keys (including Ctrl chords), after reserved F12.
-        if (activeEl?.closest?.(semanticControlSelector)) return;
+        if (activeEl?.closest?.(SEMANTIC_CONTROL_SELECTOR)) return;
         // Typeahead belongs to the menu before the Commander dispatch; explicit chords and F12 stay unchanged
         if (!ctrl && !alt && !e.metaKey && /^[\p{L}\p{N}]$/u.test(key) && activeEl?.closest?.('[role="menubar"], [role="menu"], .rz-menu')) return;
 
         // Navigation belongs only to the file surface, never to native controls or trees.
-        if (['Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Delete', ' ', 'Spacebar'].includes(key)) {
-            const fileSurface = activeEl?.closest?.('.radzen-panel-filelist, .radzen-file-grid-host');
-            const workspaceBody = (!activeEl || activeEl === document.body) && document.querySelector('.radzen-file-panel.active');
-            if (nativeOwner || (!fileSurface && !workspaceBody)) return;
-        }
+        if (['Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Delete', ' ', 'Spacebar'].includes(key) && !isFileSurfaceFocused()) return;
 
         // If an input or textarea has focus, check context
         const tagName = activeEl ? activeEl.tagName : '';
@@ -684,8 +691,8 @@ export function captureKeyboard(dotNetRef) {
             e.preventDefault();
         }
 
-        // Intercept F4/Shift+F4 (edit, new file) and F7 (new folder) to prevent browser defaults
-        if ((key === 'F4' && !ctrl && !alt) || (key === 'F7' && !ctrl && !shift && !alt)) {
+        // Intercept F3 (view), F4/Shift+F4 (edit, new file) and F7 (new folder) to prevent browser defaults
+        if ((key === 'F4' && !ctrl && !alt) || ((key === 'F3' || key === 'F7') && !ctrl && !shift && !alt)) {
             e.preventDefault();
         }
 
@@ -974,10 +981,12 @@ async function sendJsonResult(url, method, jsonBody, attachmentId, leaseGenerati
 }
 
 /**
- * Scrolls the active panel's cursor row into view
+ * Scrolls the cursor row of a panel into view
+ * @param {string} panelId - Application identifier of the panel.
+ * @param {number} cursorIndex - Cursor index, or -1 to use the focused row.
  */
-export function scrollCursorIntoView(cursorIndex = -1) {
-    const radzenPanel = document.querySelector('.radzen-file-panel.active');
+export function scrollCursorIntoView(panelId, cursorIndex = -1) {
+    const radzenPanel = document.getElementById(panelId + '-filelist')?.closest('.radzen-file-panel');
     const scroller = radzenPanel?.querySelector('.rz-data-grid-data');
     if (!scroller) return;
     const focusedRow = radzenPanel.querySelector('tr.bivium-focused');
@@ -985,7 +994,7 @@ export function scrollCursorIntoView(cursorIndex = -1) {
     scrollToFileListEntry(scroller, index, '', false, function () {
         // DOM focus follows the cursor only if it is already on the file surface (or in the body): never stolen from inputs, menus or windows
         const active = document.activeElement;
-        if (active && active !== document.body && !active.closest?.('.radzen-panel-filelist')) return;
+        if (!radzenPanel.classList.contains('active') || (active && active !== document.body && !active.closest?.('.radzen-panel-filelist'))) return;
         if (isBlockingModalOpen() || desktopPublications.freeze) return;
         const row = radzenPanel.querySelector('tr.bivium-focused');
         if (row?.isConnected && row !== active) row.focus({ preventScroll: true });

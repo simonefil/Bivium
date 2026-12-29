@@ -300,8 +300,7 @@ namespace Bivium.Services
                 this._desktopRuntime.Editor = result;
                 this._desktopRuntime.EditorHistory = new EditorHistoryRuntime();
                 FloatingWindowsSnapshot windows = this._snapshot.FloatingWindows;
-                FloatingWindowSnapshot editor = windows.Editor with { Visible = true, Minimized = false };
-                snapshot = this.CommitDesktopLocked(new FloatingWindowsSnapshot(windows.Terminal, editor, windows.Renamer));
+                snapshot = this.CommitDesktopLocked(windows with { Editor = windows.Editor with { Visible = true, Minimized = false } });
                 subscribers = this.GetSubscribers();
             }
             this.NotifySubscribers(subscribers, snapshot);
@@ -325,12 +324,68 @@ namespace Bivium.Services
                 result = new RenamerSessionSnapshot(Guid.NewGuid(), 0, draft);
                 this._desktopRuntime.Renamer = result;
                 FloatingWindowsSnapshot windows = this._snapshot.FloatingWindows;
-                FloatingWindowSnapshot renamer = windows.Renamer with { Visible = true, Minimized = false };
-                snapshot = this.CommitDesktopLocked(new FloatingWindowsSnapshot(windows.Terminal, windows.Editor, renamer));
+                snapshot = this.CommitDesktopLocked(windows with { Renamer = windows.Renamer with { Visible = true, Minimized = false } });
                 subscribers = this.GetSubscribers();
             }
             this.NotifySubscribers(subscribers, snapshot);
             return result;
+        }
+
+        /// <summary>Reads the shown file only for the active lease</summary>
+        /// <param name="token">Reader lease</param>
+        /// <returns>Immutable session or null</returns>
+        internal ViewerSessionSnapshot GetViewerSession(WorkspaceClientToken token)
+        {
+            lock (this._lock)
+                return this.ValidateLeaseLocked(token) ? this._desktopRuntime.Viewer : null;
+        }
+
+        /// <summary>Opens a file in the single viewer, replacing the one already shown</summary>
+        /// <param name="token">Caller lease</param>
+        /// <param name="filePath">File to show</param>
+        /// <param name="panelIndex">Panel the file was opened from</param>
+        /// <param name="position">Position among the viewable files of the folder</param>
+        /// <returns>Authoritative session</returns>
+        internal ViewerSessionSnapshot OpenViewerSession(WorkspaceClientToken token, string filePath, int panelIndex, int position)
+        {
+            Action<BiviumWorkspaceSnapshot>[] subscribers;
+            BiviumWorkspaceSnapshot snapshot;
+            ViewerSessionSnapshot result;
+            lock (this._lock)
+            {
+                this.RequireDesktopLeaseLocked(token);
+                result = new ViewerSessionSnapshot(Guid.NewGuid(), 0, filePath, panelIndex, position);
+                this._desktopRuntime.Viewer = result;
+                FloatingWindowsSnapshot windows = this._snapshot.FloatingWindows;
+                snapshot = this.CommitDesktopLocked(windows with { Viewer = windows.Viewer with { Visible = true, Minimized = false } });
+                subscribers = this.GetSubscribers();
+            }
+            this.NotifySubscribers(subscribers, snapshot);
+            return result;
+        }
+
+        /// <summary>Moves the open viewer to another file only from the revision it derives from</summary>
+        /// <param name="token">Caller lease</param>
+        /// <param name="id">Session identity</param>
+        /// <param name="expectedRevision">Expected revision</param>
+        /// <param name="filePath">File to show</param>
+        /// <param name="position">Position among the viewable files of the folder</param>
+        /// <returns>True if accepted</returns>
+        internal bool TryNavigateViewer(WorkspaceClientToken token, Guid id, long expectedRevision, string filePath, int position)
+        {
+            Action<BiviumWorkspaceSnapshot>[] subscribers;
+            BiviumWorkspaceSnapshot snapshot;
+            lock (this._lock)
+            {
+                ViewerSessionSnapshot session = this._desktopRuntime.Viewer;
+                if (!this.ValidateMutationLocked(token) || session == null || session.Id != id || session.Revision != expectedRevision)
+                    return false;
+                this._desktopRuntime.Viewer = session with { Revision = session.Revision + 1, FilePath = filePath, Position = position };
+                snapshot = this.CommitDesktopLocked(this._snapshot.FloatingWindows);
+                subscribers = this.GetSubscribers();
+            }
+            this.NotifySubscribers(subscribers, snapshot);
+            return true;
         }
 
         /// <summary>Accepts an ordered checkpoint of the document and the viewstate</summary>
@@ -427,24 +482,24 @@ namespace Bivium.Services
         /// <param name="token">Current lease</param>
         /// <param name="expectedRevision">Expected global revision</param>
         /// <param name="id">Owning session</param>
-        /// <param name="editor">True for editor, false for renamer</param>
+        /// <param name="kind">Window to update</param>
         /// <param name="expectedWindow">Window the change derives from</param>
         /// <param name="window">New state</param>
         /// <param name="snapshot">Authoritative snapshot</param>
         /// <returns>True if accepted</returns>
-        internal bool TryUpdateDesktopWindow(WorkspaceClientToken token, long expectedRevision, Guid id, bool editor, FloatingWindowSnapshot expectedWindow, FloatingWindowSnapshot window, out BiviumWorkspaceSnapshot snapshot)
+        internal bool TryUpdateDesktopWindow(WorkspaceClientToken token, long expectedRevision, Guid id, DesktopWindowKind kind, FloatingWindowSnapshot expectedWindow, FloatingWindowSnapshot window, out BiviumWorkspaceSnapshot snapshot)
         {
             Action<BiviumWorkspaceSnapshot>[] subscribers = Array.Empty<Action<BiviumWorkspaceSnapshot>>();
             bool accepted;
             lock (this._lock)
             {
                 FloatingWindowsSnapshot windows = this._snapshot.FloatingWindows;
-                Guid currentId = editor ? this._snapshot.Desktop.EditorId : this._snapshot.Desktop.RenamerId;
-                FloatingWindowSnapshot currentWindow = editor ? windows.Editor : windows.Renamer;
+                Guid currentId = this._snapshot.Desktop.GetSessionId(kind);
+                FloatingWindowSnapshot currentWindow = windows.Get(kind);
                 accepted = this.ValidateLeaseLocked(token) && id != Guid.Empty && id == currentId && expectedRevision == this._snapshot.Revision && expectedWindow == currentWindow;
                 if (accepted && window != currentWindow)
                 {
-                    this.CommitDesktopLocked(editor ? new FloatingWindowsSnapshot(windows.Terminal, window, windows.Renamer) : new FloatingWindowsSnapshot(windows.Terminal, windows.Editor, window));
+                    this.CommitDesktopLocked(windows.With(kind, window));
                     subscribers = this.GetSubscribers();
                 }
                 snapshot = this._snapshot;
@@ -457,34 +512,41 @@ namespace Bivium.Services
         /// <param name="token">Current lease</param>
         /// <param name="id">Session to close</param>
         /// <param name="expectedRevision">Last draft revision</param>
-        /// <param name="editor">True for editor, false for renamer</param>
+        /// <param name="kind">Window owning the session</param>
         /// <returns>True if closed</returns>
-        internal bool TryCloseDesktopSession(WorkspaceClientToken token, Guid id, long expectedRevision, bool editor)
+        internal bool TryCloseDesktopSession(WorkspaceClientToken token, Guid id, long expectedRevision, DesktopWindowKind kind)
         {
             Action<BiviumWorkspaceSnapshot>[] subscribers;
             BiviumWorkspaceSnapshot snapshot;
             lock (this._lock)
             {
-                Guid currentId = editor ? this._desktopRuntime.Editor?.Id ?? Guid.Empty : this._desktopRuntime.Renamer?.Id ?? Guid.Empty;
-                long revision = editor ? this._desktopRuntime.Editor?.Revision ?? -1 : this._desktopRuntime.Renamer?.Revision ?? -1;
-                if (!this.ValidateMutationLocked(token) || id == Guid.Empty || id != currentId || revision != expectedRevision)
+                long revision = kind switch
+                {
+                    DesktopWindowKind.Editor => this._desktopRuntime.Editor?.Revision ?? -1,
+                    DesktopWindowKind.Renamer => this._desktopRuntime.Renamer?.Revision ?? -1,
+                    DesktopWindowKind.Viewer => this._desktopRuntime.Viewer?.Revision ?? -1,
+                    _ => throw new ArgumentOutOfRangeException(nameof(kind))
+                };
+                if (!this.ValidateMutationLocked(token) || id == Guid.Empty || id != this._snapshot.Desktop.GetSessionId(kind) || revision != expectedRevision)
                     return false;
-                if (!editor && this._operationRuntime?.Plan.RenamerSessionId == id && this._operationRuntime.Snapshot.IsRunning)
+                if (kind == DesktopWindowKind.Renamer && this._operationRuntime?.Plan.RenamerSessionId == id && this._operationRuntime.Snapshot.IsRunning)
                     return false;
+                switch (kind)
+                {
+                    case DesktopWindowKind.Editor:
+                        this._desktopRuntime.Editor = null;
+                        this._desktopRuntime.EditorHistory = null;
+                        break;
+                    case DesktopWindowKind.Renamer:
+                        this._desktopRuntime.Renamer = null;
+                        this._desktopRuntime.RenamerView = null;
+                        break;
+                    case DesktopWindowKind.Viewer:
+                        this._desktopRuntime.Viewer = null;
+                        break;
+                }
                 FloatingWindowsSnapshot windows = this._snapshot.FloatingWindows;
-                if (editor)
-                {
-                    this._desktopRuntime.Editor = null;
-                    this._desktopRuntime.EditorHistory = null;
-                    windows = new FloatingWindowsSnapshot(windows.Terminal, windows.Editor with { Visible = false, Minimized = false }, windows.Renamer);
-                }
-                else
-                {
-                    this._desktopRuntime.Renamer = null;
-                    this._desktopRuntime.RenamerView = null;
-                    windows = new FloatingWindowsSnapshot(windows.Terminal, windows.Editor, windows.Renamer with { Visible = false, Minimized = false });
-                }
-                snapshot = this.CommitDesktopLocked(windows);
+                snapshot = this.CommitDesktopLocked(windows.With(kind, windows.Get(kind) with { Visible = false, Minimized = false }));
                 subscribers = this.GetSubscribers();
             }
             this.NotifySubscribers(subscribers, snapshot);
@@ -505,8 +567,7 @@ namespace Bivium.Services
             {
                 if (!this.ValidateLeaseLocked(token) || this._snapshot.Revision != expectedRevision)
                     return false;
-                DesktopSessionsSnapshot desktop = this._snapshot.Desktop;
-                desktop = new DesktopSessionsSnapshot(desktop.EditorId, desktop.EditorTitle, desktop.EditorDirty, desktop.RenamerId, paths, isCut);
+                DesktopSessionsSnapshot desktop = this._snapshot.Desktop.WithClipboard(paths, isCut);
                 snapshot = new BiviumWorkspaceSnapshot(this._snapshot.Revision + 1, this._snapshot.Panels, this._snapshot.FloatingWindows, this._snapshot.ActiveClientLease, desktop, this._snapshot.Handoff, this._snapshot.Workflow, this._snapshot.Operation, this._snapshot.Upload);
                 this._snapshot = snapshot;
                 subscribers = this.GetSubscribers();
@@ -583,9 +644,10 @@ namespace Bivium.Services
         private BiviumWorkspaceSnapshot CommitDesktopLocked(FloatingWindowsSnapshot windows)
         {
             EditorSessionSnapshot editor = this._desktopRuntime.Editor;
+            ViewerSessionSnapshot viewer = this._desktopRuntime.Viewer;
             DesktopSessionsSnapshot previous = this._snapshot.Desktop;
             string title = editor == null ? "" : "Edit: " + Path.GetFileName(editor.FilePath) + (editor.IsDirty ? " *" : "");
-            DesktopSessionsSnapshot desktop = new DesktopSessionsSnapshot(editor?.Id ?? Guid.Empty, title, editor?.IsDirty ?? false, this._desktopRuntime.Renamer?.Id ?? Guid.Empty, previous.ClipboardPaths, previous.ClipboardIsCut);
+            DesktopSessionsSnapshot desktop = new DesktopSessionsSnapshot(editor?.Id ?? Guid.Empty, title, editor?.IsDirty ?? false, this._desktopRuntime.Renamer?.Id ?? Guid.Empty, previous.ClipboardPaths, previous.ClipboardIsCut, viewer?.Id ?? Guid.Empty, viewer == null ? "" : Path.GetFileName(viewer.FilePath));
             this._snapshot = new BiviumWorkspaceSnapshot(this._snapshot.Revision + 1, this._snapshot.Panels, windows, this._snapshot.ActiveClientLease, desktop, this._snapshot.Handoff, this._snapshot.Workflow, this._snapshot.Operation, this._snapshot.Upload);
             return this._snapshot;
         }

@@ -13,7 +13,7 @@ namespace Bivium.Components.Shared
     /// <summary>
     /// Floating editor window with Monaco Editor for editing text files
     /// </summary>
-    public partial class EditorDialog : ComponentBase, IAsyncDisposable
+    public partial class EditorDialog : DesktopWindowBase
     {
         #region Injected Services
 
@@ -22,12 +22,6 @@ namespace Bivium.Components.Shared
         /// </summary>
         [Inject]
         private IFileOperationService _fileOperationService { get; set; }
-
-        /// <summary>
-        /// Workspace lease authority
-        /// </summary>
-        [Inject]
-        private BiviumWorkspaceService _workspaceService { get; set; }
 
         /// <summary>Current Radzen theme from which the Monaco theme derives</summary>
         [Inject]
@@ -47,52 +41,15 @@ namespace Bivium.Components.Shared
         [Parameter]
         public EventCallback<bool> OnClose { get; set; }
 
-        /// <summary>Visual state received from the JS stacking</summary>
-        [Parameter]
-        public bool IsActive { get; set; }
-
-        /// <summary>Notifies window lifecycle and title</summary>
-        [Parameter]
-        public EventCallback OnStateChanged { get; set; }
-
-        [Parameter]
-        public string AttachmentId { get; set; } = "";
-
-        [Parameter]
-        public long LeaseGeneration { get; set; }
-
         #endregion
 
         #region Class Variables
 
-        /// <summary>
-        /// Whether the editor window is visible
-        /// </summary>
-        private bool _isVisible = false;
-
-        /// <summary>Window open but temporarily hidden</summary>
-        private bool _isMinimized;
-
         /// <summary>Initial content consumed once after the render</summary>
         private string _pendingContent;
 
-        /// <summary>Activation request that the JS manager can invalidate</summary>
-        private long _pendingActivation;
-
-        /// <summary>Revision owning the post-render ticket</summary>
-        private long _pendingActivationRevision;
-
-        /// <summary>Provisional visible restore still awaiting the JS outcome</summary>
-        private bool _restorePending;
-
-        /// <summary>Origin preserved across repeated restores before the outcome</summary>
-        private bool _restoreWasMinimized;
-
         /// <summary>Open generation used to discard stale initializations</summary>
         private long _openGeneration;
-
-        /// <summary>Local order of lifecycle requests, distinct from stacking</summary>
-        private long _lifecycleRevision;
 
         /// <summary>Prevents concurrent initializations during AMD loading</summary>
         private bool _renderInteropPending;
@@ -118,24 +75,9 @@ namespace Bivium.Components.Shared
         private IJSObjectReference _jsModule = null;
 
         /// <summary>
-        /// JS module reference for drag/resize interop
-        /// </summary>
-        private IJSObjectReference _interopModule = null;
-
-        /// <summary>
-        /// .NET reference for JS save callback
-        /// </summary>
-        private DotNetObjectReference<EditorDialog> _dotNetRef = null;
-
-        /// <summary>
         /// Whether the JS editor has been initialized
         /// </summary>
         private bool _jsInitialized = false;
-
-        /// <summary>
-        /// Whether component-owned callbacks have been released
-        /// </summary>
-        private bool _isDisposed;
 
         /// <summary>Save in progress: prevents concurrent writes and blocks the handoff drain</summary>
         private bool _isSaving;
@@ -151,16 +93,10 @@ namespace Bivium.Components.Shared
         /// <summary>Server session, separate from the Monaco objects owned by the adapter</summary>
         private EditorSessionSnapshot _session;
 
-        /// <summary>Last authoritative window from which updates derive</summary>
-        private FloatingWindowSnapshot _window = new FloatingWindowsSnapshot().Editor;
-
         /// <summary>View state to apply once to the new Monaco model</summary>
         private string _pendingViewState;
         /// <summary>History of the hydrated revision, consumed only at the Monaco mount</summary>
         private EditorHistorySnapshot _pendingHistory;
-
-        /// <summary>Last geometry notification accepted for this session</summary>
-        private long _geometrySequence;
 
         /// <summary>Lease owning the Monaco publisher of this mount</summary>
         private long _adapterLeaseGeneration;
@@ -168,8 +104,18 @@ namespace Bivium.Components.Shared
         /// <summary>Release of the local model when the server closes or resets the session</summary>
         private bool _releaseEditorPending;
 
-        /// <summary>Geometry style; empty preserves the initial CSS layout</summary>
-        private string WindowStyle => this._window.Width > 0 ? FormattableString.Invariant($"left:{this._window.Left}px;top:{this._window.Top}px;width:{this._window.Width}px;height:{this._window.Height}px") : "";
+        #endregion
+
+        #region Properties
+
+        /// <inheritdoc />
+        protected override DesktopWindowKind Kind => DesktopWindowKind.Editor;
+
+        /// <inheritdoc />
+        protected override string Prefix => "editor";
+
+        /// <inheritdoc />
+        protected override Guid SessionId => this._session?.Id ?? Guid.Empty;
 
         #endregion
 
@@ -188,7 +134,7 @@ namespace Bivium.Components.Shared
             {
                 EditorSessionSnapshot session = this._workspaceService.OpenEditorSession(this.GetClientToken(), filePath, content);
                 this.ApplySession(session);
-                this.ApplyWindow(this._workspaceService.GetSnapshot().FloatingWindows.Editor);
+                this.ApplyWorkspaceWindow();
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException || ex is ObjectDisposedException)
             {
@@ -203,19 +149,14 @@ namespace Bivium.Components.Shared
         /// </summary>
         private void Hide()
         {
-            if (this._session != null && !this._workspaceService.TryCloseDesktopSession(this.GetClientToken(), this._session.Id, this._session.Revision, true))
+            if (this._session != null && !this._workspaceService.TryCloseDesktopSession(this.GetClientToken(), this._session.Id, this._session.Revision, this.Kind))
                 return;
             this._session = null;
-            this._isVisible = false;
-            this._isMinimized = false;
+            this.ResetLifecycle();
             this._pendingContent = null;
-            this._pendingActivation = 0;
-            this._restorePending = false;
             this._openGeneration++;
-            this._lifecycleRevision++;
             this._isDirty = false;
-            if (this._interopModule != null)
-                _ = this._interopModule.InvokeVoidAsync("cancelFloatingWindowActivation", "editor-window");
+            _ = this.CancelActivationAsync();
 
             // Dispose the Monaco editor instance
             if (this._jsModule != null)
@@ -228,61 +169,8 @@ namespace Bivium.Components.Shared
             _ = this.OnStateChanged.InvokeAsync();
         }
 
-        /// <summary>Indicates whether the same editor session is still open</summary>
-        public bool IsOpen() => this._isVisible || this._isMinimized;
-
         /// <summary>Current title with unsaved changes indicator</summary>
-        public string GetTitle() => "Edit: " + this._fileName + (this._isDirty ? " *" : "");
-
-        /// <summary>Hides the window preserving DOM, Monaco model and geometry</summary>
-        public async Task MinimizeAsync()
-        {
-            if (this._isDisposed || !this._isVisible)
-                return;
-            this._isVisible = false;
-            this._isMinimized = true;
-            this._lifecycleRevision++;
-            this._pendingActivation = 0;
-            this._restorePending = false;
-            this.PersistVisibility();
-            if (this._interopModule != null)
-                await this._interopModule.InvokeVoidAsync("cancelFloatingWindowActivation", "editor-window");
-            this.StateHasChanged();
-            await this.OnStateChanged.InvokeAsync();
-        }
-
-        /// <summary>Restores and activates the same instance after the visible render</summary>
-        public async Task RestoreAsync()
-        {
-            if (this._isDisposed || !this.IsOpen())
-                return;
-            long revision = ++this._lifecycleRevision;
-            if (this._interopModule == null)
-                this._interopModule = await this.JSRuntime.InvokeAsync<IJSObjectReference>("import", "./js/interop.js");
-            if (this._isDisposed || !this.IsOpen() || revision != this._lifecycleRevision)
-                return;
-            long activation = await this._interopModule.InvokeAsync<long>("requestFloatingWindowActivation", "editor-window");
-            if (this._isDisposed || !this.IsOpen() || revision != this._lifecycleRevision)
-            {
-                await this._interopModule.InvokeVoidAsync("cancelFloatingWindowActivation", "editor-window", activation);
-                return;
-            }
-            if (activation == 0)
-            {
-                await this.CompleteRestoreAsync(revision, "blocked");
-                return;
-            }
-            if (!this._restorePending)
-                this._restoreWasMinimized = this._isMinimized;
-            this._restorePending = true;
-            this._pendingActivationRevision = revision;
-            this._pendingActivation = activation;
-            this._isVisible = true;
-            this._isMinimized = false;
-            this.PersistVisibility();
-            this.StateHasChanged();
-            await this.OnStateChanged.InvokeAsync();
-        }
+        public override string GetTitle() => "Edit: " + this._fileName + (this._isDirty ? " *" : "");
 
         #endregion
 
@@ -291,6 +179,7 @@ namespace Bivium.Components.Shared
         /// <summary>Follows Radzen theme changes to update Monaco</summary>
         protected override void OnInitialized()
         {
+            base.OnInitialized();
             this._themeService.ThemeChanged += this.HandleThemeChanged;
         }
 
@@ -313,7 +202,7 @@ namespace Bivium.Components.Shared
                 return;
             }
             this.ApplySession(session);
-            this.ApplyWindow(this._workspaceService.GetSnapshot().FloatingWindows.Editor);
+            this.ApplyWorkspaceWindow();
         }
 
         /// <summary>Rebuilds the adapter only when the document identity changes</summary>
@@ -337,53 +226,6 @@ namespace Bivium.Components.Shared
             this._session = session;
             this._isDirty = session.IsDirty;
             this._statusText = ByteSizeFormatter.Format(session.Content.Length) + (session.IsDirty ? " - Modified" : " - Saved");
-        }
-
-        /// <summary>Projects the workspace window without activating it as a new open</summary>
-        /// <param name="window">Authoritative state</param>
-        private void ApplyWindow(FloatingWindowSnapshot window)
-        {
-            this._window = window;
-            this._isVisible = window.Visible;
-            this._isMinimized = window.Minimized;
-        }
-
-        /// <summary>Token of the current mount</summary>
-        /// <returns>Lease to revalidate under the workspace lock</returns>
-        private WorkspaceClientToken GetClientToken() => new WorkspaceClientToken(this.AttachmentId, this.LeaseGeneration);
-
-        /// <summary>Publishes the lifecycle before the JS adapter awaits</summary>
-        private void PersistVisibility()
-        {
-            this.PersistWindow(this._window with { Visible = this._isVisible, Minimized = this._isMinimized });
-        }
-
-        /// <summary>Compares window and revision; a retry requires proof that the same window is unchanged</summary>
-        /// <param name="window">Change derived from the local window</param>
-        private void PersistWindow(FloatingWindowSnapshot window)
-        {
-            if (this._session == null || this._isDisposed)
-                return;
-            Guid id = this._session.Id;
-            FloatingWindowSnapshot expectedWindow = this._window;
-            BiviumWorkspaceSnapshot observed = this._workspaceService.GetSnapshot();
-            bool updated = this._workspaceService.TryUpdateDesktopWindow(this.GetClientToken(), observed.Revision, id, true, expectedWindow, window, out BiviumWorkspaceSnapshot snapshot);
-            if (!updated && snapshot.Revision != observed.Revision && snapshot.Desktop.EditorId == id && snapshot.FloatingWindows.Editor == expectedWindow)
-                this._workspaceService.TryUpdateDesktopWindow(this.GetClientToken(), snapshot.Revision, id, true, expectedWindow, window, out snapshot);
-            this.ApplyWindow(snapshot.FloatingWindows.Editor);
-        }
-
-        /// <summary>Receives geometry, semantic focus and MRU order from the local manager</summary>
-        /// <param name="update">Measurements of the mounted window</param>
-        /// <returns>Authoritative window, also used to reconcile a rejected CAS</returns>
-        [JSInvokable]
-        public FloatingWindowSnapshot OnWindowGeometryChanged(FloatingWindowGeometryUpdate update)
-        {
-            if (this._isDisposed || update == null || !update.IsValid || !this.IsOpen() || this._session == null || update.SessionId != this._session.Id.ToString() || update.LeaseGeneration != this.LeaseGeneration || update.Sequence <= this._geometrySequence)
-                return null;
-            this._geometrySequence = update.Sequence;
-            this.PersistWindow(this._window with { Left = update.Left, Top = update.Top, Width = update.Width, Height = update.Height, ViewportWidth = update.ViewportWidth, ViewportHeight = update.ViewportHeight, MruOrder = update.MruOrder, FocusTarget = update.FocusTarget });
-            return this._window;
         }
 
         /// <summary>Accepts the JS checkpoint only on the previous confirmed revision</summary>
@@ -439,27 +281,6 @@ namespace Bivium.Components.Shared
             }
         }
 
-        /// <summary>Confirms the restore or cancels only the one rejected by the modal</summary>
-        /// <param name="revision">Revision owning the request</param>
-        /// <param name="result">JS outcome, distinct from a stale ticket</param>
-        /// <returns>Asynchronous notification of any rollback</returns>
-        private async Task CompleteRestoreAsync(long revision, string result)
-        {
-            if (this._isDisposed || revision != this._lifecycleRevision || !this._restorePending)
-                return;
-            this._restorePending = false;
-            this._pendingActivation = 0;
-            if (result == "blocked" && this._restoreWasMinimized)
-            {
-                this._isVisible = false;
-                this._isMinimized = true;
-                this._lifecycleRevision++;
-                this.PersistVisibility();
-                this.StateHasChanged();
-                await this.OnStateChanged.InvokeAsync();
-            }
-        }
-
         /// <summary>
         /// Initializes Monaco once and applies the activation after the render
         /// </summary>
@@ -478,14 +299,7 @@ namespace Bivium.Components.Shared
                     this._jsInitialized = false;
                     await this._jsModule.InvokeVoidAsync("disposeEditor");
                 }
-                if (this._interopModule == null)
-                    this._interopModule = await this.JSRuntime.InvokeAsync<IJSObjectReference>("import", "./js/interop.js");
-                if (this._isDisposed)
-                    return;
-                if (this._dotNetRef == null)
-                    this._dotNetRef = DotNetObjectReference.Create(this);
-                await this._interopModule.InvokeVoidAsync("initWindowDrag", "editor-window", "editor-titlebar", "editor-resize-handle", this._dotNetRef, this._session?.Id.ToString() ?? "", this.LeaseGeneration);
-                if (this._isDisposed || !this.IsOpen() || generation != this._openGeneration)
+                if (!await this.RegisterWindowAsync() || !this.IsOpen() || generation != this._openGeneration)
                     return;
                 if (this._jsModule == null)
                     this._jsModule = await this.JSRuntime.InvokeAsync<IJSObjectReference>("import", "./js/editor.js");
@@ -498,8 +312,6 @@ namespace Bivium.Components.Shared
                     this._pendingContent = null;
                     string extension = System.IO.Path.GetExtension(this._filePath).ToLowerInvariant();
                     string language = await this._jsModule.InvokeAsync<string>("getLanguageFromExtension", extension);
-                    if (this._dotNetRef == null)
-                        this._dotNetRef = DotNetObjectReference.Create(this);
                     await this._jsModule.InvokeVoidAsync("setSaveCallback", this._dotNetRef);
                     await this._jsModule.InvokeVoidAsync("setEditorTheme", this.GetMonacoTheme());
                     if (this._isDisposed || generation != this._openGeneration)
@@ -516,16 +328,9 @@ namespace Bivium.Components.Shared
                         await this._jsModule.InvokeVoidAsync("layoutEditor");
                 }
 
-                if (this._isVisible && this._pendingActivation > 0)
-                {
-                    long activation = this._pendingActivation;
-                    long revision = this._pendingActivationRevision;
-                    this._pendingActivation = 0;
-                    string result = await this._interopModule.InvokeAsync<string>("activateFloatingWindowWithResult", "editor-window", activation);
-                    await this.CompleteRestoreAsync(revision, result);
-                    if (result == "activated" && revision == this._lifecycleRevision)
-                        await this._jsModule.InvokeVoidAsync("layoutEditor", activation);
-                }
+                long activation = await this.ActivatePendingAsync();
+                if (activation > 0)
+                    await this._jsModule.InvokeVoidAsync("layoutEditor", activation);
             }
             catch (Exception ex) when (ex is JSDisconnectedException || ex is OperationCanceledException || ex is ObjectDisposedException)
             {
@@ -717,82 +522,22 @@ namespace Bivium.Components.Shared
                 return !this.IsOpen();
             Guid id = this._session.Id;
             long generation = this._openGeneration;
-            if (this._jsModule == null || !this._jsInitialized || this._interopModule == null)
+            if (this._jsModule == null || !this._jsInitialized)
                 return false;
             if (!await this._jsModule.InvokeAsync<bool>("flushEditorCheckpoint", cancellationToken))
                 return false;
-            if (!await this._interopModule.InvokeAsync<bool>("flushWindowGeometry", cancellationToken, "editor-window"))
+            if (!await this.FlushGeometryAsync(cancellationToken))
                 return false;
             return !this._isDisposed && !this._isSaving && generation == this._openGeneration && this._session?.Id == id && this._workspaceService.ValidatePublication(this.GetClientToken());
         }
 
-        #region IAsyncDisposable
-
         /// <summary>
-        /// Cleanup Monaco editor and JS references
+        /// Releases the theme subscription and the Monaco editor
         /// </summary>
-        public async ValueTask DisposeAsync()
+        protected override Task ReleaseContentAsync()
         {
-            if (this._isDisposed)
-                return;
-            this._isDisposed = true;
             this._themeService.ThemeChanged -= this.HandleThemeChanged;
-
-            try
-            {
-                try
-                {
-                    try
-                    {
-                        if (this._jsModule != null)
-                            await this._jsModule.InvokeVoidAsync("disposeEditor");
-                    }
-                    catch (Exception ex) when (ex is JSDisconnectedException || ex is OperationCanceledException)
-                    {
-                    }
-                    finally
-                    {
-                        try
-                        {
-                            if (this._jsModule != null)
-                                await this._jsModule.DisposeAsync();
-                        }
-                        catch (Exception ex) when (ex is JSDisconnectedException || ex is OperationCanceledException)
-                        {
-                        }
-                    }
-                }
-                finally
-                {
-                    if (this._interopModule != null)
-                    {
-                        try
-                        {
-                            try
-                            {
-                                await this._interopModule.InvokeVoidAsync("disposeWindowDrag", "editor-window");
-                            }
-                            finally
-                            {
-                                await this._interopModule.DisposeAsync();
-                            }
-                        }
-                        catch (Exception ex) when (ex is JSDisconnectedException || ex is OperationCanceledException)
-                        {
-                        }
-                    }
-                }
-            }
-            finally
-            {
-                if (this._dotNetRef != null)
-                {
-                    this._dotNetRef.Dispose();
-                    this._dotNetRef = null;
-                }
-            }
+            return ReleaseModuleAsync(this._jsModule, "disposeEditor");
         }
-
-        #endregion
     }
 }

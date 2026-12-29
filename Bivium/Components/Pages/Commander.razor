@@ -42,7 +42,7 @@ else
     <div class="bivium-header-bar">
     <Bivium.Components.Shared.MenuBar
         Commands="@commands"
-        OnNewFile="this.DoNewFile" OnNewFolder="this.DoNewFolder" OnDownload="this.DoDownload" OnUpload="this.DoUpload"
+        OnNewFile="this.DoNewFile" OnNewFolder="this.DoNewFolder" OnView="this.DoView" OnDownload="this.DoDownload" OnUpload="this.DoUpload"
         OnResetWorkspace="this.DoResetWorkspace" OnCopy="this.DoCopy" OnCut="this.DoCut" OnPaste="this.DoPaste"
         OnDelete="this.DoDelete" OnRename="this.DoRename" OnSelectAll="this.DoSelectAll" OnAdvancedRename="this.DoAdvancedRename"
         OnRefresh="this.DoRefresh" OnTerminal="this.DoToggleTerminalAsync" OnEditorExtensions="this.DoEditorExtensions"
@@ -123,13 +123,13 @@ else
 @if (this._contextMenuVisible)
 {
 <Bivium.Components.Shared.ContextMenu @key="(this._contextDraft?.Id, this._leaseGeneration)" Draft="this._contextDraft" PublishVisual="this.PublishContextVisual" Commands="@commands" X="@this._contextMenuX" Y="@this._contextMenuY"
-    OnClose="this.CloseContextMenu" OnOpen="this.DoOpen" OnEdit="this.DoEdit" OnCut="this.DoCut" OnCopy="this.DoCopy"
+    OnClose="this.CloseContextMenu" OnOpen="this.DoOpen" OnView="this.DoView" OnEdit="this.DoEdit" OnCut="this.DoCut" OnCopy="this.DoCopy"
     OnPaste="this.DoPaste" OnRename="this.DoRename" OnDelete="this.DoDelete" OnNewFile="this.DoNewFile" OnNewFolder="this.DoNewFolder"
     OnDownload="this.DoDownload" OnUpload="this.DoUpload" OnExtract="this.DoExtract" OnExtractToFolder="this.DoExtractToFolder"
     OnCompress="this.DoCompress" OnRefresh="this.DoRefresh" OnAdvancedRename="this.DoAdvancedRename" OnPermissions="this.DoPermissions"
     OnProperties="this.DoProperties" IsDirectory="@this._contextMenuIsDirectory" IsArchive="@this._contextMenuIsArchive"
     ArchiveBaseName="@this._contextMenuArchiveBaseName" HasSelection="@this._contextMenuHasSelection"
-    IsMultiSelection="@this._contextMenuIsMultiSelection" IsEditable="@this._contextMenuIsEditable" CanInvoke="this.CanInvokeCapturedContext" />
+    IsMultiSelection="@this._contextMenuIsMultiSelection" IsEditable="@this._contextMenuIsEditable" IsViewable="@this._contextMenuIsViewable" CanInvoke="this.CanInvokeCapturedContext" />
 }
 
 <Bivium.Components.Shared.ConfirmDialog @key="(typeof(ConfirmDialog), this._workspaceWorkflow?.Kind is WorkspaceWorkflowKind.DeleteEntries or WorkspaceWorkflowKind.EditorAlert or WorkspaceWorkflowKind.ResetWorkspace ? this._workspaceWorkflow.Id : Guid.Empty)" @ref="this._confirmDialog" Workflow="@(this._workspaceWorkflow?.Kind is WorkspaceWorkflowKind.DeleteEntries or WorkspaceWorkflowKind.EditorAlert or WorkspaceWorkflowKind.ResetWorkspace ? this._workspaceWorkflow : null)" AttachmentId="@this._attachmentId" LeaseGeneration="@this._leaseGeneration" OnResetConfirmed="this.HandleWorkspaceResetConfirmed" />
@@ -148,6 +148,7 @@ else
 <Bivium.Components.Shared.WorkspaceTerminalDialog @key="(typeof(WorkspaceTerminalDialog), this._workspaceWorkflow?.Id, this._leaseGeneration)" @ref="this._terminalWorkflowDialog" Workflow="@(this._workspaceWorkflow?.Kind is WorkspaceWorkflowKind.TerminalRename or WorkspaceWorkflowKind.TerminalClose or WorkspaceWorkflowKind.TerminalClipboard ? this._workspaceWorkflow : null)" AttachmentId="@this._attachmentId" LeaseGeneration="@this._leaseGeneration" />
 <Bivium.Components.Shared.EditorDialog @ref="this._editorDialog" AttachmentId="@this._attachmentId" LeaseGeneration="@this._leaseGeneration" IsActive="@(this.GetActiveDesktopWindowId() == "editor-window")" OnClose="this.HandleEditorDialogClose" OnStateChanged="this.HandleDesktopWindowStateChanged" />
 <Bivium.Components.Shared.RenamerDialog @ref="this._renamerDialog" AttachmentId="@this._attachmentId" LeaseGeneration="@this._leaseGeneration" Workflow="@(this._workspaceWorkflow?.Kind == WorkspaceWorkflowKind.BatchRename ? this._workspaceWorkflow : null)" Operation="@this._desktopWorkspace?.Operation" IsActive="@(this.GetActiveDesktopWindowId() == "renamer-window")" OnClose="this.HandleRenamerDialogClose" OnStateChanged="this.HandleDesktopWindowStateChanged" />
+<Bivium.Components.Shared.ViewerDialog @ref="this._viewerDialog" AttachmentId="@this._attachmentId" LeaseGeneration="@this._leaseGeneration" Files="@this.GetViewerFiles()" IsActive="@(this.GetActiveDesktopWindowId() == "viewer-window")" OnNavigated="this.HandleViewerNavigated" OnDownload="this.DownloadFile" OnStateChanged="this.HandleDesktopWindowStateChanged" />
 <Bivium.Components.Shared.TerminalPanel @ref="this._terminalPanel" WorkingDirectory="@this.GetActivePanel().CurrentPath" AttachmentId="@this._attachmentId"
     LeaseGeneration="@this._leaseGeneration" CanInvoke="this.CanMutateWorkspace" IsActive="@(this.GetActiveDesktopWindowId() == "terminal-window")" OnClose="this.HandleTerminalClose" OnStateChanged="this.HandleDesktopWindowStateChanged" />
 </div>

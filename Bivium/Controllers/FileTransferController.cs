@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 using Bivium.Models;
 using Bivium.Services;
 
@@ -60,17 +61,9 @@ namespace Bivium.Controllers
         [HttpGet("download")]
         public IActionResult Download([FromQuery] string path)
         {
-            IActionResult result;
+            IActionResult result = this.ValidateFilePath(path);
 
-            if (string.IsNullOrWhiteSpace(path) || !this._securityService.IsPathSafe(path))
-            {
-                result = this.BadRequest("Invalid path");
-            }
-            else if (!System.IO.File.Exists(path))
-            {
-                result = this.NotFound("File not found");
-            }
-            else
+            if (result == null)
             {
                 // PhysicalFile supports Range headers natively
                 string fileName = Path.GetFileName(path);
@@ -79,6 +72,32 @@ namespace Bivium.Controllers
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Serves an image or a video of the viewer inline, with Range header support for seeking
+        /// </summary>
+        /// <param name="path">Full file path (query parameter)</param>
+        /// <returns>File content with its own type, or 415 for the other formats</returns>
+        [HttpGet("view")]
+        public IActionResult View([FromQuery] string path)
+        {
+            IActionResult error = this.ValidateFilePath(path);
+            if (error != null)
+                return error;
+            if (!ViewerMediaTypes.TryGetContentType(path, out string contentType))
+                return this.StatusCode(415, "Format not supported by the viewer");
+
+            FileInfo file = new FileInfo(path);
+            EntityTagHeaderValue entityTag = new EntityTagHeaderValue("\"" + file.LastWriteTimeUtc.Ticks.ToString("x") + "-" + file.Length.ToString("x") + "\"");
+
+            // The browser revalidates every time: a file replaced at the same path is never shown from the cache
+            this.Response.Headers.CacheControl = "private, no-cache";
+            this.Response.Headers.XContentTypeOptions = "nosniff";
+            // SVG is a document: opened directly it gets an opaque origin with no scripts and no external resources
+            if (contentType == ViewerMediaTypes.SVG_CONTENT_TYPE)
+                this.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
+            return this.PhysicalFile(path, contentType, file.LastWriteTimeUtc, entityTag, true);
         }
 
         /// <summary>
@@ -282,6 +301,20 @@ namespace Bivium.Controllers
         #endregion
 
         #region Private Methods
+
+        /// <summary>
+        /// Checks the path of a file to serve
+        /// </summary>
+        /// <param name="path">Requested path</param>
+        /// <returns>Error result, or null when the file can be served</returns>
+        private IActionResult ValidateFilePath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !this._securityService.IsPathSafe(path))
+                return this.BadRequest("Invalid path");
+            if (!System.IO.File.Exists(path))
+                return this.NotFound("File not found");
+            return null;
+        }
 
         /// <summary>Keeps the HTTP error in the workspace without allowing publications from stale leases</summary>
         private IActionResult UploadFailure(WorkspaceClientToken token, Guid sessionId, int status, string message)

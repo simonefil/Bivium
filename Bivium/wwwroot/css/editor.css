@@ -1,24 +1,10 @@
-/* Geometry belongs to the modeless adapter; chrome uses native Radzen controls. */
+/* Geometry of the editor window; the shared chrome is in windows.css. */
 .editor-window {
-    display: none;
-    position: fixed;
     left: 10vw;
     top: 15vh;
     width: 80vw;
     height: 70vh;
-    z-index: var(--bivium-floating-window-zindex);
-    flex-direction: column;
     min-height: 10lh;
-    box-sizing: border-box;
-}
-
-.editor-window.visible { display: flex; }
-
-.editor-titlebar-title {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 /* Raw Monaco container remains mounted regardless of visibility. */
@@ -28,28 +14,4 @@
     overflow: hidden;
 }
 
-.editor-statusbar {
-    display: flex;
-    /* Keeps the actions clear of the corner resize grip */
-    padding-inline-end: var(--bivium-resize-handle-size);
-    justify-content: space-between;
-    align-items: center;
-    flex-shrink: 0;
-    gap: 0.5rem;
-    overflow: hidden;
-}
-
-.editor-resize-handle {
-    position: absolute;
-    bottom: 0;
-    right: 0;
-    display: flex;
-    align-items: flex-end;
-    justify-content: flex-end;
-    width: 28px;
-    height: 28px;
-    padding: 0 2px 2px 0;
-    box-sizing: border-box;
-    cursor: se-resize;
-    user-select: none;
-}
+.editor-statusbar { overflow: hidden; }

@@ -1,0 +1,54 @@
+@namespace Bivium.Components.Shared
+
+<RadzenCard @ref="this._card" id="@(this.Prefix + "-window")" Variant="Variant.Outlined" class="@(this.Prefix + "-window bivium-modeless-window rz-p-0 " + (this.Visible ? "visible" : ""))"
+            Style="@this.WindowStyle" data-viewport-width="@this.Window.ViewportWidth" data-viewport-height="@this.Window.ViewportHeight" data-mru-order="@this.Window.MruOrder" data-focus-target="@this.Window.FocusTarget"
+            role="dialog" aria-modal="false" aria-labelledby="@(this.Prefix + "-window-title")" @attributes="this.Attributes">
+    <RadzenStack class="@(this.Prefix + "-titlebar bivium-native-window-titlebar rz-p-2 " + (this.IsActive ? "rz-background-color-primary rz-color-on-primary" : ""))" Gap="0.5rem" id="@(this.Prefix + "-titlebar")" Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenStack class="bivium-native-window-titlebar-content" Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+            <RadzenIcon Icon="@this.Icon" aria-hidden="true" />
+            <RadzenText id="@(this.Prefix + "-window-title")" TextStyle="TextStyle.Subtitle2" class="@(this.Prefix + "-titlebar-title bivium-native-window-title rz-m-0 " + (this.IsActive ? "rz-color-on-primary" : ""))" Text="@this.Title" />
+        </RadzenStack>
+        <RadzenStack class="bivium-native-window-titlebar-actions" Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.25rem">
+            <RadzenButton Icon="minimize" ButtonStyle="ButtonStyle.Light" Variant="Variant.Text" Size="ButtonSize.Small" Click="this.OnMinimize" title="@("Minimize " + this.Prefix)" aria-label="@("Minimize " + this.Prefix)" />
+            <RadzenButton Icon="close" ButtonStyle="ButtonStyle.Danger" Variant="Variant.Text" Size="ButtonSize.Small" Click="this.OnClose" Disabled="@this.CloseDisabled" title="Close" aria-label="@("Close " + this.Prefix)" />
+        </RadzenStack>
+    </RadzenStack>
+
+    @this.ChildContent
+
+    <div class="bivium-modeless-resize-handle" id="@(this.Prefix + "-resize-handle")"><RadzenIcon Icon="drag_handle" class="resize-grip-icon" aria-hidden="true" /></div>
+</RadzenCard>
+
+@code {
+    /// <summary>Card holding the window</summary>
+    private RadzenCard _card;
+
+    /// <summary>Prefix of the DOM ids and classes, also the name of the window in the button labels</summary>
+    [Parameter] public string Prefix { get; set; } = "";
+    /// <summary>Titlebar icon</summary>
+    [Parameter] public string Icon { get; set; } = "";
+    /// <summary>Window title</summary>
+    [Parameter] public string Title { get; set; } = "";
+    /// <summary>Authoritative geometry, order and focus</summary>
+    [Parameter] public FloatingWindowSnapshot Window { get; set; }
+    /// <summary>Whether the window is shown</summary>
+    [Parameter] public bool Visible { get; set; }
+    /// <summary>Whether the window is the active one of the desktop</summary>
+    [Parameter] public bool IsActive { get; set; }
+    /// <summary>Whether the window cannot be closed now</summary>
+    [Parameter] public bool CloseDisabled { get; set; }
+    /// <summary>Minimize request</summary>
+    [Parameter] public EventCallback OnMinimize { get; set; }
+    /// <summary>Close request</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>Attributes of the window root specific to its content</summary>
+    [Parameter] public IReadOnlyDictionary<string, object> Attributes { get; set; }
+    /// <summary>Body and status bar of the window</summary>
+    [Parameter] public RenderFragment ChildContent { get; set; }
+
+    /// <summary>Root element of the window</summary>
+    public ElementReference Element => this._card.Element;
+
+    /// <summary>Geometry style with invariant culture; empty preserves the initial CSS layout</summary>
+    private string WindowStyle => this.Window.Width > 0 ? FormattableString.Invariant($"left:{this.Window.Left}px;top:{this.Window.Top}px;width:{this.Window.Width}px;height:{this.Window.Height}px") : "";
+}

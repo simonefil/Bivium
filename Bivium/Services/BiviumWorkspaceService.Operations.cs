@@ -367,11 +367,11 @@ namespace Bivium.Services
             if (result.Success && plan.Kind == WorkspaceWorkflowKind.TerminalClose && JsonSerializer.Deserialize<WorkspaceTerminalContext>(plan.FormContext).CloseWindow)
             {
                 FloatingWindowsSnapshot windows = this._snapshot.FloatingWindows;
-                this.CommitDesktopLocked(new FloatingWindowsSnapshot(windows.Terminal with { Visible = false, Minimized = false }, windows.Editor, windows.Renamer));
+                this.CommitDesktopLocked(windows with { Terminal = windows.Terminal with { Visible = false, Minimized = false } });
             }
             if (result.Success && plan.FromClipboard && plan.Kind == WorkspaceWorkflowKind.MoveEntries && plan.Transfers.Length > 0 && desktop.ClipboardIsCut && plan.SourcePaths.SequenceEqual(desktop.ClipboardPaths))
             {
-                desktop = new DesktopSessionsSnapshot(desktop.EditorId, desktop.EditorTitle, desktop.EditorDirty, desktop.RenamerId);
+                desktop = desktop.WithClipboard(null, false);
                 this._snapshot = new BiviumWorkspaceSnapshot(this._snapshot.Revision, this._snapshot.Panels, this._snapshot.FloatingWindows, this._snapshot.ActiveClientLease, desktop, this._snapshot.Handoff, this._snapshot.Workflow, this._snapshot.Operation, this._snapshot.Upload);
             }
             if (plan.Kind != WorkspaceWorkflowKind.BatchRename || this._desktopRuntime.Renamer?.Id != plan.RenamerSessionId)
@@ -380,7 +380,7 @@ namespace Bivium.Services
             {
                 this._desktopRuntime.Renamer = null;
                 FloatingWindowsSnapshot windows = this._snapshot.FloatingWindows;
-                this.CommitDesktopLocked(new FloatingWindowsSnapshot(windows.Terminal, windows.Editor, windows.Renamer with { Visible = false, Minimized = false }));
+                this.CommitDesktopLocked(windows with { Renamer = windows.Renamer with { Visible = false, Minimized = false } });
             }
             else
             {

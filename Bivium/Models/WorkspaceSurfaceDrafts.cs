@@ -10,7 +10,7 @@ namespace Bivium.Models
     public sealed record WorkspaceContextEntry(string Path, string Name, bool IsDirectory);
 
     /// <summary>Context menu opening, independent of the panels of the following mount</summary>
-    public sealed record WorkspaceContextMenuDraft(long Revision, Guid Id, bool Visible, int PanelIndex, string BasePath, string FocusedPath, ImmutableArray<string> SelectedPaths, ImmutableArray<WorkspaceContextEntry> Entries, double X, double Y, bool IsDirectory, bool IsArchive, bool IsEditable, bool HasSelection, bool IsMultiSelection, string ArchiveBaseName, double ViewportWidth = 0, double ViewportHeight = 0, string ActiveItem = "", bool Focused = false);
+    public sealed record WorkspaceContextMenuDraft(long Revision, Guid Id, bool Visible, int PanelIndex, string BasePath, string FocusedPath, ImmutableArray<string> SelectedPaths, ImmutableArray<WorkspaceContextEntry> Entries, double X, double Y, bool IsDirectory, bool IsArchive, bool IsEditable, bool HasSelection, bool IsMultiSelection, string ArchiveBaseName, double ViewportWidth = 0, double ViewportHeight = 0, string ActiveItem = "", bool Focused = false, bool IsViewable = false);
 
     /// <summary>Scroll of a surface identified by the app, not by a DOM path</summary>
     public sealed record WorkspaceSurfaceScroll(string Key, double Top, double Left);

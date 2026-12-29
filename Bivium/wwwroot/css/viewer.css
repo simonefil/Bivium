@@ -1,0 +1,86 @@
+/* Media viewer: geometry of the window and of the stage; the shared chrome is in windows.css. */
+.viewer-window {
+    left: 10vw;
+    top: 10vh;
+    width: 80vw;
+    height: 80vh;
+    min-height: 12lh;
+}
+
+.viewer-body {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    background-color: var(--rz-base-background-color);
+}
+
+.viewer-stage {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    overflow: hidden;
+    /* Focused whenever the window is active, which the titlebar already shows */
+    outline: none;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.viewer-pannable { cursor: grab; }
+.viewer-pannable:active { cursor: grabbing; }
+
+img.viewer-media {
+    flex-shrink: 0;
+    max-width: none;
+    -webkit-user-drag: none;
+}
+
+video.viewer-media {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+/* The image appears already at its final size */
+.viewer-stage[data-state="loading"] > img.viewer-media { visibility: hidden; }
+
+.viewer-unavailable {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    padding-inline: 4rem;
+    text-align: center;
+}
+
+.viewer-stage[data-state="unavailable"] + .viewer-unavailable { display: flex; }
+
+.viewer-nav.rz-button {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    box-shadow: var(--rz-shadow-2);
+}
+
+.viewer-nav-previous { inset-inline-start: 0.5rem; }
+.viewer-nav-next { inset-inline-end: 0.5rem; }
+
+@media (max-width: 767px) {
+    .viewer-window {
+        left: 0.5rem;
+        width: calc(100vw - 1rem);
+    }
+}
+
+@media (pointer: coarse) {
+    .viewer-nav.rz-button {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}

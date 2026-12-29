@@ -29,6 +29,12 @@ namespace Bivium.Components.Shared
         public EventCallback OnNewFolder { get; set; }
 
         /// <summary>
+        /// Callback for View action
+        /// </summary>
+        [Parameter]
+        public EventCallback OnView { get; set; }
+
+        /// <summary>
         /// Callback for Download action
         /// </summary>
         [Parameter]
@@ -293,6 +299,7 @@ namespace Bivium.Components.Shared
             {
                 "new-file" => this.OnNewFile,
                 "new-folder" => this.OnNewFolder,
+                "view" => this.OnView,
                 "download" => this.OnDownload,
                 "upload" => this.OnUpload,
                 "logout" => this.OnLogout,

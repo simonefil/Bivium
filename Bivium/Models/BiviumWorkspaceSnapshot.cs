@@ -223,23 +223,56 @@ namespace Bivium.Models
         /// Creates the window state
         /// </summary>
         /// <param name="terminal">Terminal window state</param>
-        public FloatingWindowsSnapshot(FloatingWindowSnapshot terminal, FloatingWindowSnapshot editor = null, FloatingWindowSnapshot renamer = null)
+        private FloatingWindowsSnapshot(FloatingWindowSnapshot terminal)
         {
             this.Terminal = terminal ?? throw new System.ArgumentNullException(nameof(terminal));
-            this.Editor = editor ?? new FloatingWindowSnapshot(false, false, 0, 0, 0, 0, 0, 0, 0, "editor-text");
-            this.Renamer = renamer ?? new FloatingWindowSnapshot(false, false, 0, 0, 0, 0, 0, 0, 0, "renamer-method");
+            this.Editor = new FloatingWindowSnapshot(false, false, 0, 0, 0, 0, 0, 0, 0, "editor-text");
+            this.Renamer = new FloatingWindowSnapshot(false, false, 0, 0, 0, 0, 0, 0, 0, "renamer-method");
+            this.Viewer = new FloatingWindowSnapshot(false, false, 0, 0, 0, 0, 0, 0, 0, "control:viewer-stage");
         }
 
         /// <summary>
         /// Terminal window state
         /// </summary>
-        public FloatingWindowSnapshot Terminal { get; }
+        public FloatingWindowSnapshot Terminal { get; init; }
 
         /// <summary>Editor window; zero geometry lets the initial CSS layout apply</summary>
-        public FloatingWindowSnapshot Editor { get; }
+        public FloatingWindowSnapshot Editor { get; init; }
 
         /// <summary>Renamer window; zero geometry lets the initial CSS layout apply</summary>
-        public FloatingWindowSnapshot Renamer { get; }
+        public FloatingWindowSnapshot Renamer { get; init; }
+
+        /// <summary>Viewer window; zero geometry lets the initial CSS layout apply</summary>
+        public FloatingWindowSnapshot Viewer { get; init; }
+
+        /// <summary>Reads the window of a desktop session</summary>
+        /// <param name="kind">Requested window</param>
+        /// <returns>State of that window</returns>
+        public FloatingWindowSnapshot Get(DesktopWindowKind kind)
+        {
+            return kind switch
+            {
+                DesktopWindowKind.Editor => this.Editor,
+                DesktopWindowKind.Renamer => this.Renamer,
+                DesktopWindowKind.Viewer => this.Viewer,
+                _ => throw new System.ArgumentOutOfRangeException(nameof(kind))
+            };
+        }
+
+        /// <summary>Replaces the window of a desktop session, keeping every other window</summary>
+        /// <param name="kind">Window to replace</param>
+        /// <param name="window">New state</param>
+        /// <returns>Copy with only that window changed</returns>
+        public FloatingWindowsSnapshot With(DesktopWindowKind kind, FloatingWindowSnapshot window)
+        {
+            return kind switch
+            {
+                DesktopWindowKind.Editor => this with { Editor = window },
+                DesktopWindowKind.Renamer => this with { Renamer = window },
+                DesktopWindowKind.Viewer => this with { Viewer = window },
+                _ => throw new System.ArgumentOutOfRangeException(nameof(kind))
+            };
+        }
     }
 
     /// <summary>

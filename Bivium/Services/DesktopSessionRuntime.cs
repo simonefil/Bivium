@@ -26,6 +26,8 @@ namespace Bivium.Services
         internal WorkspaceTerminalStripViewState TerminalStrip { get; set; } = new WorkspaceTerminalStripViewState(0);
         /// <summary>Popup of the current Renamer session only</summary>
         internal WorkspaceRenamerViewState RenamerView { get; set; }
+        /// <summary>File shown by the viewer, independent of the circuit</summary>
+        internal ViewerSessionSnapshot Viewer { get; set; }
 
         /// <summary>Releases the contents only on explicit reset or workspace stop</summary>
         internal void Clear()
@@ -38,6 +40,7 @@ namespace Bivium.Services
             this.Dialogs.Clear();
             this.Renamer = null;
             this.RenamerView = null;
+            this.Viewer = null;
             this.TerminalViews.Clear();
             this.TerminalStrip = new WorkspaceTerminalStripViewState(0);
         }

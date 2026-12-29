@@ -5,6 +5,7 @@
         <RadzenMenuItem id="menu-file" Text="File">
             <RadzenMenuItem id="menu-file-new-file" Text="New File" Icon="note_add" Disabled="@(!this.IsEnabled("new-file"))" Template="@this.CommandTemplate("new-file")" Value="@("new-file")" />
             <RadzenMenuItem id="menu-file-new-folder" Text="New Folder" Icon="create_new_folder" Disabled="@(!this.IsEnabled("new-folder"))" Template="@this.CommandTemplate("new-folder")" Value="@("new-folder")" />
+            <RadzenMenuItem id="menu-file-view" Text="View" Icon="visibility" Disabled="@(!this.IsEnabled("view"))" Template="@this.CommandTemplate("view")" Value="@("view")" />
             <RadzenMenuItem id="menu-file-download" Text="@(this.IsMultiSelection ? "Download as ZIP" : "Download")" Icon="download" Disabled="@(!this.IsEnabled("download"))" Value="@("download")" />
             <RadzenMenuItem id="menu-file-upload" Text="Upload" Icon="upload" Disabled="@(!this.IsEnabled("upload"))" Value="@("upload")" />
             @if (this.CanLogout)

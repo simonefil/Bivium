@@ -8,6 +8,7 @@
 @import 'terminal.css';
 @import 'editor.css';
 @import 'renamer.css';
+@import 'viewer.css';
 @import 'upload.css';
 @import 'windows.css';
 
@@ -163,19 +164,6 @@ body:has(.bivium-radzen) {
     white-space: nowrap;
 }
 
-.bivium-radzen-renamer-window:not(.visible) {
-    display: none;
-    pointer-events: none;
-}
-
-.bivium-radzen-editor-window,
-.bivium-radzen-renamer-window {
-    min-width: min(40ch, calc(100vw - 1rem));
-    max-width: calc(100vw - 1rem);
-    max-height: calc(100vh - 1rem);
-    box-sizing: border-box;
-}
-
 .bivium-radzen-upload-hint {
     margin-top: 0.5rem;
 }
@@ -209,30 +197,18 @@ body:has(.bivium-radzen) {
 
 /* Native modeless cards retain their stable DOM ids and raw renderer children. */
 .bivium-radzen-terminal-window.rz-card,
-.bivium-radzen-editor-window.rz-card,
-.bivium-radzen-renamer-window.rz-card {
+.bivium-modeless-window.rz-card {
     overflow: hidden;
 }
 
 /* The Outlined variant is transparent and the Radzen theme is loaded after app.css: windows overlapping the panels must be opaque */
 .bivium-radzen-terminal-window.rz-card.rz-variant-outlined,
-.bivium-radzen-editor-window.rz-card.rz-variant-outlined,
-.bivium-radzen-renamer-window.rz-card.rz-variant-outlined {
+.bivium-modeless-window.rz-card.rz-variant-outlined {
     background-color: var(--rz-card-background-color);
 }
 
-.terminal-titlebar,
-.editor-titlebar,
-.renamer-titlebar {
-    box-sizing: border-box;
-    cursor: move;
-    user-select: none;
-    flex-shrink: 0;
-}
-
 .terminal-resize-handle .resize-grip-icon,
-.editor-resize-handle .resize-grip-icon,
-.renamer-resize-handle .resize-grip-icon {
+.bivium-modeless-resize-handle .resize-grip-icon {
     display: block;
     pointer-events: none;
 }
@@ -242,8 +218,7 @@ body:has(.bivium-radzen) {
 
     .bivium-radzen .rz-splitter-bar,
     .terminal-resize-handle,
-    .editor-resize-handle,
-    .renamer-resize-handle {
+    .bivium-modeless-resize-handle {
         min-width: 44px;
         min-height: 44px;
     }

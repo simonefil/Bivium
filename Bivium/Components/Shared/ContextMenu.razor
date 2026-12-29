@@ -22,6 +22,7 @@
     [Parameter] public double Y { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback OnOpen { get; set; }
+    [Parameter] public EventCallback OnView { get; set; }
     [Parameter] public EventCallback OnEdit { get; set; }
     [Parameter] public EventCallback OnCut { get; set; }
     [Parameter] public EventCallback OnCopy { get; set; }
@@ -45,6 +46,7 @@
     [Parameter] public bool HasSelection { get; set; }
     [Parameter] public bool IsMultiSelection { get; set; }
     [Parameter] public bool IsEditable { get; set; }
+    [Parameter] public bool IsViewable { get; set; }
     [Parameter] public Func<bool> CanInvoke { get; set; }
 
     private bool _opened;
@@ -71,6 +73,10 @@
                 @if (this.IsDirectory && !this.IsMultiSelection)
                 {
                     <RadzenMenuItem id="context-open" Text="Open" Icon="folder_open" Disabled="@(!this.IsEnabled("open"))" Template="@this.CommandTemplate("open", "Open")" Click="async _ => await this.HandleActionAsync(this.OnOpen)" />
+                }
+                @if (!this.IsDirectory && !this.IsMultiSelection && this.IsViewable)
+                {
+                    <RadzenMenuItem id="context-view" Text="View" Icon="visibility" Disabled="@(!this.IsEnabled("view"))" Template="@this.CommandTemplate("view", "View")" Click="async _ => await this.HandleActionAsync(this.OnView)" />
                 }
                 @if (!this.IsDirectory && !this.IsMultiSelection && this.IsEditable)
                 {

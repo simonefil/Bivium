@@ -1,20 +1,8 @@
 @namespace Bivium.Components.Shared
-@inject IJSRuntime JSRuntime
+@inherits DesktopWindowBase
 
-<RadzenCard @ref="this._surfaceRoot" data-workspace-renamer-surface="@(this._session != null ? "true" : null)" data-workspace-renamer-session="@(this._session?.Id.ToString())" data-workspace-renamer-generation="@this.LeaseGeneration" id="renamer-window" Variant="Variant.Outlined" class="@("renamer-window bivium-radzen-renamer-window rz-p-0 " + (this._isVisible ? "visible" : ""))"
-            Style="@this.WindowStyle" data-viewport-width="@this._window.ViewportWidth" data-viewport-height="@this._window.ViewportHeight" data-mru-order="@this._window.MruOrder" data-focus-target="@this._window.FocusTarget"
-            role="dialog" aria-modal="false" aria-labelledby="renamer-window-title">
-    <RadzenStack class="@("renamer-titlebar bivium-native-window-titlebar rz-p-2 " + (this.IsActive ? "rz-background-color-primary rz-color-on-primary" : ""))" Gap="0.5rem" id="renamer-titlebar" Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween">
-        <RadzenStack class="bivium-native-window-titlebar-content" Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
-            <RadzenIcon Icon="drive_file_rename_outline" aria-hidden="true" />
-            <RadzenText id="renamer-window-title" TextStyle="TextStyle.Subtitle2" class="@("bivium-native-window-title rz-m-0 " + (this.IsActive ? "rz-color-on-primary" : ""))" Text="@this.GetTitle()" />
-        </RadzenStack>
-        <RadzenStack class="bivium-native-window-titlebar-actions" Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.25rem">
-            <RadzenButton Icon="minimize" ButtonStyle="ButtonStyle.Light" Variant="Variant.Text" Size="ButtonSize.Small" Click="this.MinimizeAsync" title="Minimize renamer" aria-label="Minimize renamer" />
-            <RadzenButton Icon="close" ButtonStyle="ButtonStyle.Danger" Variant="Variant.Text" Size="ButtonSize.Small" Click="this.HandleClose" Disabled="@this.IsBatchRunning" title="Close" aria-label="Close renamer" />
-        </RadzenStack>
-    </RadzenStack>
-
+<DesktopWindowFrame @ref="this._surfaceRoot" Prefix="@this.Prefix" Icon="drive_file_rename_outline" Title="@this.GetTitle()" Window="@this._window" Visible="@this._isVisible" IsActive="@this.IsActive"
+                    OnMinimize="this.MinimizeAsync" OnClose="this.HandleClose" CloseDisabled="@this.IsBatchRunning" Attributes="@this.SurfaceAttributes">
     <div class="renamer-body" data-ui-scroll-key="renamer-body">
         <div class="renamer-file-list bivium-radzen-renamer-preview" data-ui-scroll-key="renamer-preview">
             <RadzenDataGrid Data="@this._previewItems" TItem="Bivium.Models.RenamePreviewItem" AllowSorting="false" AllowPaging="false"
@@ -127,7 +115,7 @@
         </div>
     </div>
 
-    <div class="renamer-statusbar bivium-radzen-renamer-statusbar rz-py-2 rz-ps-2">
+    <div class="renamer-statusbar bivium-modeless-statusbar rz-py-2 rz-ps-2">
         <div class="renamer-statusbar-status">
             <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0" Text="@this._statusText" />
             @if (this.IsBatchRunning && this._batchOperation?.ProgressTotal > 0)
@@ -144,5 +132,4 @@
               <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="this.HandleClose" Disabled="@this.IsBatchRunning" data-focus-key="renamer-cancel" />
         </div>
     </div>
-    <div class="renamer-resize-handle" id="renamer-resize-handle"><RadzenIcon Icon="drag_handle" class="resize-grip-icon" aria-hidden="true" /></div>
-</RadzenCard>
+</DesktopWindowFrame>

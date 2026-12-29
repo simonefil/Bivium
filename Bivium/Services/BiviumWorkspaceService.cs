@@ -294,7 +294,7 @@ namespace Bivium.Services
                     result = true;
                     if (this._snapshot.FloatingWindows.Terminal != terminalWindow)
                     {
-                        FloatingWindowsSnapshot windows = new FloatingWindowsSnapshot(terminalWindow, this._snapshot.FloatingWindows.Editor, this._snapshot.FloatingWindows.Renamer);
+                        FloatingWindowsSnapshot windows = this._snapshot.FloatingWindows with { Terminal = terminalWindow };
                         this._snapshot = new BiviumWorkspaceSnapshot(this._snapshot.Revision + 1, this._snapshot.Panels, windows, this._snapshot.ActiveClientLease, this._snapshot.Desktop, this._snapshot.Handoff, this._snapshot.Workflow, this._snapshot.Operation, this._snapshot.Upload);
                         subscribers = this.GetSubscribers();
                     }
