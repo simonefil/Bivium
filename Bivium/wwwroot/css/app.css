@@ -1,16 +1,4 @@
-/* Application styles */
-@import 'layout.css';
-@import 'tree.css';
-@import 'filelist.css';
-@import 'contextmenu.css';
-@import 'menubar.css';
-@import 'statusbar.css';
-@import 'terminal.css';
-@import 'editor.css';
-@import 'renamer.css';
-@import 'viewer.css';
-@import 'upload.css';
-@import 'windows.css';
+/* Application styles, loaded after the sheets of the single areas */
 
 /*
  * Stack: modeless windows (100 + MRU) < header/footer (900) < Radzen dialogs (1000/1001)
