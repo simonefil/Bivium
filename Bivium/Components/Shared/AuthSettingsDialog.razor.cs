@@ -7,7 +7,7 @@ using Microsoft.JSInterop;
 namespace Bivium.Components.Shared
 {
     /// <summary>
-    /// Dialog for local authentication settings
+    /// Dialog for authentication settings
     /// </summary>
     public partial class AuthSettingsDialog : ComponentBase
     {
@@ -41,7 +41,7 @@ namespace Bivium.Components.Shared
         internal bool HasNonTransferableWork => this._isSaving || this._isOpening;
 
         /// <summary>Allowlist; sensitive fields remain exclusively in this adapter</summary>
-        private string GetDraft() => JsonSerializer.Serialize(new WorkspaceAuthenticationDraft(this._enabled, this._disabled, this._twoFactorEnabled, this._hasUser, this._mfaPanelVisible, this._passwordPanelVisible, this._username, this._configuredUsername, this._pendingMfaSetup));
+        private string GetDraft() => JsonSerializer.Serialize(new WorkspaceAuthenticationDraft(this._enabled, this._disabled, this._twoFactorEnabled, this._hasUser, this._mfaPanelVisible, this._passwordPanelVisible, this._username, this._configuredUsername, this._pendingMfaSetup, this._useOidc, this._oidc));
 
         private void PublishDraft() => this._binding.Publish(this.WorkspaceService, new WorkspaceClientToken(this.AttachmentId, this.LeaseGeneration), this.GetDraft());
 
@@ -67,6 +67,8 @@ namespace Bivium.Components.Shared
             this._username = draft.Username;
             this._configuredUsername = draft.ConfiguredUsername;
             this._pendingMfaSetup = draft.PendingMfaSetup;
+            this._useOidc = draft.UseOidc;
+            this._oidc = draft.Oidc ?? new OidcSettings();
             this._disabledLabel = this._disabled ? "yes" : "no";
             this._twoFactorLabel = this._twoFactorEnabled ? "enabled" : "disabled";
             if (changed)
@@ -124,6 +126,14 @@ namespace Bivium.Components.Shared
 
         private string _changeConfirmPassword = "";
 
+        /// <summary>Whether the selected sign-in method is the provider</summary>
+        private bool _useOidc = false;
+
+        /// <summary>Provider settings being edited; the client secret never enters the draft</summary>
+        private OidcSettings _oidc = new OidcSettings();
+
+        private string _oidcClientSecret = "";
+
         private string _statusText = "";
 
         /// <summary>Style of the displayed outcome: error, warning or confirmation</summary>
@@ -168,6 +178,12 @@ namespace Bivium.Components.Shared
 
         #region Private Methods
 
+        /// <summary>Whether the form shows and saves the provider settings</summary>
+        private bool IsOidcSelected => this._enabled && this._useOidc;
+
+        /// <summary>Address to register on the provider</summary>
+        private string RedirectUri => (this._oidc.PublicUrl ?? "").Trim().TrimEnd('/') + Bivium.Services.OidcService.CALLBACK_PATH;
+
         /// <summary>Loads the state and admits only the open that still belongs to the captured lease</summary>
         /// <param name="token">Lease at the start of the open</param>
         private async System.Threading.Tasks.Task LoadAndOpenAsync(WorkspaceClientToken token)
@@ -192,6 +208,9 @@ namespace Bivium.Components.Shared
             this._changeCurrentPassword = "";
             this._changeNewPassword = "";
             this._changeConfirmPassword = "";
+            this._useOidc = false;
+            this._oidc = new OidcSettings();
+            this._oidcClientSecret = "";
             this._isVisible = false;
 
             try
@@ -250,7 +269,7 @@ namespace Bivium.Components.Shared
         /// <summary>Does not retain passwords, tokens or challenges when the adapter loses the lease</summary>
         private void ClearSensitiveFields()
         {
-            this._newPassword = this._confirmPassword = this._mfaPassword = this._twoFactorCode = this._twoFactorSecret = this._qrCodeDataUrl = "";
+            this._newPassword = this._confirmPassword = this._mfaPassword = this._twoFactorCode = this._twoFactorSecret = this._qrCodeDataUrl = this._oidcClientSecret = "";
             this._changeCurrentPassword = this._changeNewPassword = this._changeConfirmPassword = "";
             this._pendingMfaSetup = false;
         }
@@ -301,8 +320,23 @@ namespace Bivium.Components.Shared
                     this._twoFactorEnabled = twoFactorEnabled.GetBoolean();
                     this._twoFactorLabel = this._twoFactorEnabled ? "enabled" : "disabled";
                 }
+                if (response.Data.TryGetProperty("oidcEnabled", out JsonElement oidcEnabled))
+                {
+                    this._useOidc = oidcEnabled.GetBoolean();
+                }
+                response = await this._jsModule.InvokeAsync<JsFetchResult>("getJsonResult", "/api/Settings/authentication/oidc");
+                if (this.AttachmentId != token.AttachmentId || this.LeaseGeneration != token.Generation || !this.WorkspaceService.ValidatePublication(token))
+                    return;
+                if (response.Ok && response.Data.ValueKind == JsonValueKind.Object)
+                {
+                    this._oidc = response.Data.Deserialize<OidcSettings>(JsonSerializerOptions.Web);
+                    if (string.IsNullOrEmpty(this._oidc.PublicUrl))
+                    {
+                        this._oidc.PublicUrl = new Uri(this.NavigationManager.BaseUri).GetLeftPart(UriPartial.Authority);
+                    }
+                }
             }
-            else
+            if (!response.Ok || response.Data.ValueKind != JsonValueKind.Object)
             {
                 this.SetStatus(string.IsNullOrWhiteSpace(response.Text) ? "Failed to load authentication settings" : response.Text, Radzen.AlertStyle.Danger);
             }
@@ -315,6 +349,12 @@ namespace Bivium.Components.Shared
         {
             if (!this.CanInvokeMutation())
                 return;
+
+            if (this.IsOidcSelected)
+            {
+                await this.StartOidcTestAsync();
+                return;
+            }
 
             AuthenticationSettingsRequest request = new AuthenticationSettingsRequest();
             request.Enabled = this._enabled;
@@ -353,6 +393,48 @@ namespace Bivium.Components.Shared
             {
                 this.SetStatus(string.IsNullOrWhiteSpace(response.Text) ? "Failed to save authentication settings" : response.Text, Radzen.AlertStyle.Danger);
             }
+        }
+
+        /// <summary>
+        /// Checks the provider settings and leaves the page for the sign-in that enables them
+        /// </summary>
+        private async System.Threading.Tasks.Task StartOidcTestAsync()
+        {
+            this._oidc.ClientSecret = this._oidcClientSecret;
+            string json = JsonSerializer.Serialize(this._oidc);
+            this._oidc.ClientSecret = "";
+            await this.EnsureJsModule();
+            JsFetchResult response = await this._jsModule.InvokeAsync<JsFetchResult>("postJsonResult", "/api/Settings/authentication/oidc/test", json, this._mutationToken.AttachmentId, this._mutationToken.Generation);
+
+            if (!this.CanInvokeMutation())
+                return;
+
+            if (response.Ok && response.Data.ValueKind == JsonValueKind.Object && response.Data.TryGetProperty("url", out JsonElement url))
+            {
+                this._oidcClientSecret = "";
+                this._isVisible = false;
+                this._binding.Respond(this.WorkspaceService, new WorkspaceClientToken(this.AttachmentId, this.LeaseGeneration), true);
+                this.NavigationManager.NavigateTo(url.GetString(), true);
+            }
+            else
+            {
+                this.SetStatus(string.IsNullOrWhiteSpace(response.Text) ? "Failed to start the test sign-in" : response.Text, Radzen.AlertStyle.Danger);
+            }
+        }
+
+        /// <summary>
+        /// Closes the panels of the local account when another method is selected
+        /// </summary>
+        private void HandleMethodChanged()
+        {
+            if (this.IsOidcSelected)
+            {
+                this._mfaPanelVisible = false;
+                this._passwordPanelVisible = false;
+                this.ClearSensitiveFields();
+            }
+            this._statusText = "";
+            this.PublishDraft();
         }
 
         /// <summary>
@@ -436,17 +518,19 @@ namespace Bivium.Components.Shared
         }
 
         /// <summary>
-        /// Copies the pending two-factor secret
+        /// Copies a value shown in the dialog
         /// </summary>
-        private async System.Threading.Tasks.Task HandleCopyTwoFactorSecret()
+        /// <param name="text">Value to copy</param>
+        /// <param name="label">Name of the value in the outcome</param>
+        private async System.Threading.Tasks.Task HandleCopy(string text, string label)
         {
             if (!this.CanInvokeMutation())
                 return;
             await this.EnsureJsModule();
             if (!this.CanInvokeMutation())
                 return;
-            bool copied = await this._jsModule.InvokeAsync<bool>("copyText", this._twoFactorSecret);
-            this.SetStatus(copied ? "Secret copied" : "Failed to copy secret", copied ? Radzen.AlertStyle.Success : Radzen.AlertStyle.Danger);
+            bool copied = await this._jsModule.InvokeAsync<bool>("copyText", text);
+            this.SetStatus(copied ? label + " copied" : label + " could not be copied", copied ? Radzen.AlertStyle.Success : Radzen.AlertStyle.Danger);
         }
 
         /// <summary>

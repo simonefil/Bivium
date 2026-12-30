@@ -23,6 +23,15 @@ namespace Bivium.Models
 
         public bool CanManageSettings { get; set; } = false;
 
+        /// <summary>Whether sign-in goes through the OpenID Connect provider</summary>
+        public bool OidcEnabled { get; set; } = false;
+
+        /// <summary>Provider name for the login button</summary>
+        public string OidcProviderName { get; set; } = "";
+
+        /// <summary>Absolute address that starts the sign-in on the public URL</summary>
+        public string OidcLoginUrl { get; set; } = "";
+
         #endregion
     }
 

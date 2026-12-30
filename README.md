@@ -30,6 +30,8 @@ Runs on Linux, Windows and macOS. Accessible from any browser.
 
 **Optional local authentication** — single local administrator account stored in `appsettings.json`, configurable from the Settings menu. Supports password hashing, optional TOTP 2FA with QR code setup, persistent cookie sessions, and incremental failed-attempt delays up to permanent account disable.
 
+**Optional OpenID Connect sign-in** — Pocket ID, Keycloak and other standard providers can replace the local login, limited to the users or the group you choose.
+
 **Permissions management** — view and edit file permissions. Shows Unix modes on Linux/macOS and RHSA attributes on Windows.
 
 **Properties inspector** — file metadata, recursive directory size calculation with file/folder count.
@@ -226,8 +228,31 @@ Repeated failed login or verification attempts cause increasing delays and can e
 
 Login sessions last up to 8 hours and are extended while the application is in use. Changing the password, authentication status or 2FA settings signs out existing sessions.
 
+### OpenID Connect
+
+Pocket ID, Keycloak and other OpenID Connect providers can replace the local login. While OpenID Connect is enabled the local account cannot sign in. Whoever signs in is the administrator: Bivium has no separate users.
+
+1. Open `Settings` -> `Authentication...`, select `Enabled` and then `OpenID Connect`.
+2. Create a client on the provider with the `Redirect URI` shown in the form, using the authorization code flow.
+3. Fill in the form and choose `Test and enable`. Bivium opens the provider and enables the new settings only after an allowed account has signed in; until then the previous ones stay in use.
+
+| Field | Value |
+|---|---|
+| Issuer URL | `https://id.example.com` for Pocket ID, `https://keycloak.example.com/realms/name` for Keycloak. It must use HTTPS |
+| Client secret | Empty for public clients |
+| Bivium URL | Address used in the browser, for example the one published by the reverse proxy, without a path |
+| Allowed users | Usernames or email addresses, separated by commas. An email address is accepted only when the provider reports it as verified |
+| Allowed group | Group whose members can sign in. In Keycloak add a `Group Membership` mapper with the claim name `groups` to the client |
+
+At least one allowed user or a group is required. An account is admitted when it matches either of them.
+
+Sessions last 8 hours and are not extended; an open page returns to the login at the end. An account removed from the provider keeps its current session until then.
+
+If the provider is unavailable or the settings no longer work, stop Bivium, open `appsettings.json` and set `Enabled` to `false` inside `CommanderSettings` -> `Authentication` -> `Oidc`, then start Bivium again. The local administrator can sign in as before; **if there is no local administrator, Bivium starts without a login**. The client secret is stored in this file in plain text.
+
 ## Dependencies
 
+- [Microsoft.AspNetCore.Authentication.OpenIdConnect](https://www.nuget.org/packages/Microsoft.AspNetCore.Authentication.OpenIdConnect) 10.0.16 — OpenID Connect sign-in
 - [Otp.NET](https://github.com/kspearrin/Otp.NET) 1.4.0 — TOTP verification
 - [QRCoder](https://github.com/codebude/QRCoder) 1.6.0 — QR code generation for 2FA setup
 - [SharpCompress](https://github.com/adamhathcock/sharpcompress) 0.48.1 — archive format support

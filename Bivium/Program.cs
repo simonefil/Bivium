@@ -3,8 +3,10 @@ using Bivium.Controllers;
 using Bivium.Models;
 using Bivium.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using Radzen;
 
 // Parse port: environment variable > --port argument > default 5000
@@ -41,7 +43,10 @@ string dataProtectionPath = Path.Combine(dataPath, "DataProtectionKeys");
 Directory.CreateDirectory(dataProtectionPath);
 builder.Services.AddDataProtection().SetApplicationName("Bivium").PersistKeysToFileSystem(new DirectoryInfo(dataProtectionPath));
 
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(ConfigureAuthenticationCookie);
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(ConfigureAuthenticationCookie)
+    .AddOpenIdConnect(OidcService.LOGIN_SCHEME, null)
+    .AddOpenIdConnect(OidcService.TEST_SCHEME, null);
 
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
@@ -52,6 +57,8 @@ builder.Services.Configure<CommanderSettings>(builder.Configuration.GetSection("
 
 // Register services
 builder.Services.AddSingleton<AuthenticationService>();
+builder.Services.AddSingleton<OidcService>();
+builder.Services.AddSingleton<IConfigureOptions<OpenIdConnectOptions>>(services => services.GetRequiredService<OidcService>());
 builder.Services.AddSingleton<BiviumWorkspaceService>();
 builder.Services.AddSingleton<TerminalRuntimeService>();
 builder.Services.AddSingleton<SecurityService>();

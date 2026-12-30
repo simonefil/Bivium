@@ -11,7 +11,7 @@
 }
 else if (!this._canAccess)
 {
-    <Bivium.Components.Shared.LoginDialog RequiresTwoFactor="@this._authStatus.TwoFactorEnabled" OnLogin="this.HandleLoginComplete" />
+    <Bivium.Components.Shared.LoginDialog Status="@this._authStatus" FailureText="@this._signInFailureText" OnLogin="this.HandleLoginComplete" />
 }
 else if (!this._presenceInitialized)
 {

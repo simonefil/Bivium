@@ -9,7 +9,7 @@ using LocalAuthenticationService = Bivium.Services.AuthenticationService;
 namespace Bivium.Controllers
 {
     /// <summary>
-    /// API controller for local administrator login and logout
+    /// API controller for administrator login and logout
     /// </summary>
     [ApiController]
     [Route("api/[controller]")]
@@ -19,6 +19,8 @@ namespace Bivium.Controllers
 
         private readonly LocalAuthenticationService _authenticationService;
 
+        private readonly OidcService _oidcService;
+
         #endregion
 
         #region Constructor
@@ -27,9 +29,11 @@ namespace Bivium.Controllers
         /// Creates a new auth controller
         /// </summary>
         /// <param name="authenticationService">Authentication service</param>
-        public AuthController(LocalAuthenticationService authenticationService)
+        /// <param name="oidcService">OpenID Connect sign-in</param>
+        public AuthController(LocalAuthenticationService authenticationService, OidcService oidcService)
         {
             this._authenticationService = authenticationService;
+            this._oidcService = oidcService;
         }
 
         #endregion
@@ -84,6 +88,44 @@ namespace Bivium.Controllers
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Starts the sign-in on the configured OpenID Connect provider
+        /// </summary>
+        /// <returns>Redirect to the provider</returns>
+        [AllowAnonymous]
+        [HttpGet("oidc/login")]
+        public async System.Threading.Tasks.Task<IActionResult> OidcLogin()
+        {
+            string target = await this._oidcService.ChallengeLoginAsync(this.HttpContext);
+            IActionResult result = target == null ? new EmptyResult() : this.LocalRedirect(target);
+            return result;
+        }
+
+        /// <summary>
+        /// Starts the sign-in that verifies and enables new OpenID Connect settings
+        /// </summary>
+        /// <param name="id">Identifier returned when the test was prepared</param>
+        /// <returns>Redirect to the provider</returns>
+        [AllowAnonymous]
+        [HttpGet("oidc/test")]
+        public async System.Threading.Tasks.Task<IActionResult> OidcTest([FromQuery] string id)
+        {
+            string target = await this._oidcService.ChallengeTestAsync(this.HttpContext, id);
+            IActionResult result = target == null ? new EmptyResult() : this.LocalRedirect(target);
+            return result;
+        }
+
+        /// <summary>
+        /// Receives only the provider responses that no sign-in in progress recognizes
+        /// </summary>
+        /// <returns>Redirect to the login page</returns>
+        [AllowAnonymous]
+        [HttpGet("oidc/callback")]
+        public IActionResult OidcCallback()
+        {
+            return this.LocalRedirect(OidcService.GetResultUrl(OidcService.RESULT_EXPIRED));
         }
 
         /// <summary>

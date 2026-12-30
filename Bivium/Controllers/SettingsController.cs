@@ -26,6 +26,11 @@ namespace Bivium.Controllers
         private readonly AuthenticationService _authenticationService;
 
         /// <summary>
+        /// OpenID Connect sign-in
+        /// </summary>
+        private readonly OidcService _oidcService;
+
+        /// <summary>
         /// Workspace authority for mutating settings requests
         /// </summary>
         private readonly BiviumWorkspaceService _workspaceService;
@@ -40,11 +45,13 @@ namespace Bivium.Controllers
         /// <param name="environment">Hosting environment</param>
         /// <param name="authenticationService">Authentication service</param>
         /// <param name="workspaceService">Workspace lease authority</param>
-        public SettingsController(IWebHostEnvironment environment, AuthenticationService authenticationService, BiviumWorkspaceService workspaceService)
+        /// <param name="oidcService">OpenID Connect sign-in</param>
+        public SettingsController(IWebHostEnvironment environment, AuthenticationService authenticationService, BiviumWorkspaceService workspaceService, OidcService oidcService)
         {
             this._environment = environment;
             this._authenticationService = authenticationService;
             this._workspaceService = workspaceService;
+            this._oidcService = oidcService;
         }
 
         #endregion
@@ -132,37 +139,37 @@ namespace Bivium.Controllers
         [HttpPut("authentication")]
         public async System.Threading.Tasks.Task<IActionResult> UpdateAuthentication([FromBody] AuthenticationSettingsRequest request)
         {
-            if (!this.HasValidWorkspaceLease())
-                return this.Conflict("This browser no longer controls the workspace");
-            CancellationToken cancellationToken = this.GetWorkspaceRevocationToken();
-            IActionResult result;
+            return await this.ExecuteAuthenticationMutationAsync(async cancellationToken =>
+            {
+                await this._authenticationService.UpdateAuthenticationAsync(request, cancellationToken, this.GetWorkspaceToken());
+                this._oidcService.CancelTest();
+                return this.Ok(new { success = true });
+            });
+        }
 
-            try
-            {
-                if (!this._authenticationService.CanManageSettings(this.User))
-                {
-                    result = this.Unauthorized();
-                }
-                else
-                {
-                    await this._authenticationService.UpdateAuthenticationAsync(request, cancellationToken, this.GetWorkspaceToken());
-                    result = this.Ok(new { success = true });
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                result = this.Conflict("This browser no longer controls the workspace");
-            }
-            catch (InvalidOperationException ex)
-            {
-                result = this.BadRequest(ex.Message);
-            }
-            catch (Exception ex)
-            {
-                result = this.StatusCode(500, ex.Message);
-            }
+        /// <summary>
+        /// Gets the OpenID Connect settings to edit, without the client secret
+        /// </summary>
+        /// <returns>Settings of the last test, or the saved ones</returns>
+        [HttpGet("authentication/oidc")]
+        public IActionResult GetOidc()
+        {
+            return this.Ok(this._oidcService.GetEditableSettings());
+        }
 
-            return result;
+        /// <summary>
+        /// Validates OpenID Connect settings and prepares the sign-in that enables them
+        /// </summary>
+        /// <param name="request">Settings to test</param>
+        /// <returns>Address that starts the test sign-in</returns>
+        [HttpPost("authentication/oidc/test")]
+        public async System.Threading.Tasks.Task<IActionResult> TestOidc([FromBody] OidcSettings request)
+        {
+            return await this.ExecuteAuthenticationMutationAsync(cancellationToken =>
+            {
+                IActionResult result = this.Ok(new { url = this._oidcService.StartTest(request) });
+                return System.Threading.Tasks.Task.FromResult(result);
+            });
         }
 
         /// <summary>
@@ -173,37 +180,11 @@ namespace Bivium.Controllers
         [HttpPost("authentication/password")]
         public async System.Threading.Tasks.Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
         {
-            if (!this.HasValidWorkspaceLease())
-                return this.Conflict("This browser no longer controls the workspace");
-            CancellationToken cancellationToken = this.GetWorkspaceRevocationToken();
-            IActionResult result;
-
-            try
+            return await this.ExecuteAuthenticationMutationAsync(async cancellationToken =>
             {
-                if (!this._authenticationService.CanManageSettings(this.User))
-                {
-                    result = this.Unauthorized();
-                }
-                else
-                {
-                    await this._authenticationService.ChangePasswordAsync(request, cancellationToken, this.GetWorkspaceToken());
-                    result = this.Ok(new { success = true });
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                result = this.Conflict("This browser no longer controls the workspace");
-            }
-            catch (InvalidOperationException ex)
-            {
-                result = this.BadRequest(ex.Message);
-            }
-            catch (Exception ex)
-            {
-                result = this.StatusCode(500, ex.Message);
-            }
-
-            return result;
+                await this._authenticationService.ChangePasswordAsync(request, cancellationToken, this.GetWorkspaceToken());
+                return this.Ok(new { success = true });
+            });
         }
 
         /// <summary>
@@ -213,46 +194,20 @@ namespace Bivium.Controllers
         [HttpPost("authentication/twofactor/setup")]
         public async System.Threading.Tasks.Task<IActionResult> SetupTwoFactor([FromBody] TwoFactorVerifyRequest request)
         {
-            if (!this.HasValidWorkspaceLease())
-                return this.Conflict("This browser no longer controls the workspace");
-            CancellationToken cancellationToken = this.GetWorkspaceRevocationToken();
-            IActionResult result;
-
-            try
+            return await this.ExecuteAuthenticationMutationAsync(async cancellationToken =>
             {
-                if (!this._authenticationService.CanManageSettings(this.User))
+                string currentPassword = "";
+                if (request != null)
                 {
-                    result = this.Unauthorized();
+                    currentPassword = request.CurrentPassword;
                 }
-                else
-                {
-                    string currentPassword = "";
-                    if (request != null)
-                    {
-                        currentPassword = request.CurrentPassword;
-                    }
 
-                    TwoFactorSetupResult setup = await this._authenticationService.CreateTwoFactorSetupAsync(currentPassword, cancellationToken);
-                    WorkspaceClientToken token = this.GetWorkspaceToken();
-                    if (!this._workspaceService.TryExecuteMutation(token, () => this._authenticationService.SetPendingTwoFactorSetup(setup.Secret, token)))
-                        return this.Conflict("This browser no longer controls the workspace");
-                    result = this.Ok(setup);
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                result = this.Conflict("This browser no longer controls the workspace");
-            }
-            catch (InvalidOperationException ex)
-            {
-                result = this.BadRequest(ex.Message);
-            }
-            catch (Exception ex)
-            {
-                result = this.StatusCode(500, ex.Message);
-            }
-
-            return result;
+                TwoFactorSetupResult setup = await this._authenticationService.CreateTwoFactorSetupAsync(currentPassword, cancellationToken);
+                WorkspaceClientToken token = this.GetWorkspaceToken();
+                if (!this._workspaceService.TryExecuteMutation(token, () => this._authenticationService.SetPendingTwoFactorSetup(setup.Secret, token)))
+                    return this.Conflict("This browser no longer controls the workspace");
+                return this.Ok(setup);
+            });
         }
 
         /// <summary>
@@ -263,45 +218,19 @@ namespace Bivium.Controllers
         [HttpPost("authentication/twofactor/enable")]
         public async System.Threading.Tasks.Task<IActionResult> EnableTwoFactor([FromBody] TwoFactorVerifyRequest request)
         {
-            if (!this.HasValidWorkspaceLease())
-                return this.Conflict("This browser no longer controls the workspace");
-            CancellationToken cancellationToken = this.GetWorkspaceRevocationToken();
-            IActionResult result;
-
-            try
+            return await this.ExecuteAuthenticationMutationAsync(async cancellationToken =>
             {
-                if (!this._authenticationService.CanManageSettings(this.User))
+                string code = "";
+                string currentPassword = "";
+                if (request != null)
                 {
-                    result = this.Unauthorized();
+                    code = request.Code;
+                    currentPassword = request.CurrentPassword;
                 }
-                else
-                {
-                    string code = "";
-                    string currentPassword = "";
-                    if (request != null)
-                    {
-                        code = request.Code;
-                        currentPassword = request.CurrentPassword;
-                    }
 
-                    await this._authenticationService.EnableTwoFactorAsync(code, currentPassword, this._workspaceService, this.GetWorkspaceToken(), cancellationToken);
-                    result = this.Ok(new { success = true });
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                result = this.Conflict("This browser no longer controls the workspace");
-            }
-            catch (InvalidOperationException ex)
-            {
-                result = this.BadRequest(ex.Message);
-            }
-            catch (Exception ex)
-            {
-                result = this.StatusCode(500, ex.Message);
-            }
-
-            return result;
+                await this._authenticationService.EnableTwoFactorAsync(code, currentPassword, this._workspaceService, this.GetWorkspaceToken(), cancellationToken);
+                return this.Ok(new { success = true });
+            });
         }
 
         /// <summary>
@@ -310,6 +239,28 @@ namespace Bivium.Controllers
         /// <returns>Result</returns>
         [HttpPost("authentication/twofactor/disable")]
         public async System.Threading.Tasks.Task<IActionResult> DisableTwoFactor([FromBody] TwoFactorVerifyRequest request)
+        {
+            return await this.ExecuteAuthenticationMutationAsync(async cancellationToken =>
+            {
+                string currentPassword = "";
+                if (request != null)
+                {
+                    currentPassword = request.CurrentPassword;
+                }
+
+                await this._authenticationService.DisableTwoFactorAsync(currentPassword, cancellationToken, this.GetWorkspaceToken());
+                return this.Ok(new { success = true });
+            });
+        }
+
+        #endregion
+
+        #region Private Methods
+
+        /// <summary>Applies the lease, permission and error policy shared by every authentication change</summary>
+        /// <param name="mutation">Change to execute with the lease revocation token</param>
+        /// <returns>Result of the change or of the rejected policy</returns>
+        private async System.Threading.Tasks.Task<IActionResult> ExecuteAuthenticationMutationAsync(Func<CancellationToken, System.Threading.Tasks.Task<IActionResult>> mutation)
         {
             if (!this.HasValidWorkspaceLease())
                 return this.Conflict("This browser no longer controls the workspace");
@@ -324,14 +275,7 @@ namespace Bivium.Controllers
                 }
                 else
                 {
-                    string currentPassword = "";
-                    if (request != null)
-                    {
-                        currentPassword = request.CurrentPassword;
-                    }
-
-                    await this._authenticationService.DisableTwoFactorAsync(currentPassword, cancellationToken, this.GetWorkspaceToken());
-                    result = this.Ok(new { success = true });
+                    result = await mutation(cancellationToken);
                 }
             }
             catch (OperationCanceledException)
@@ -349,10 +293,6 @@ namespace Bivium.Controllers
 
             return result;
         }
-
-        #endregion
-
-        #region Private Methods
 
         /// <summary>Commit shared with the runner; lease and validations remain the caller's responsibility</summary>
         internal static void CommitEditableSettings(IWebHostEnvironment environment, string key, object value, CancellationToken cancellationToken)

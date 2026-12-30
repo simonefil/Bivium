@@ -2,6 +2,7 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JSRuntime
 @inject NotificationService NotificationService
+@inject NavigationManager NavigationManager
 
 @if (this._isVisible)
 {
@@ -10,24 +11,44 @@
         <RadzenStack class="bivium-radzen-modal" Gap="1rem" Style="width:100%;max-height:calc(100dvh - 9rem);box-sizing:border-box;">
             <RadzenTemplateForm TItem="AuthSettingsDialog" Data="this" id="auth-settings-form" Submit="@(_ => this.ExecuteMutationAsync(this.HandleSave))">
                 <RadzenStack Gap="1rem">
-                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem"><RadzenCheckBox Name="auth-enabled" AriaLabel="Enabled" @bind-Value="this._enabled" @bind-Value:after="this.PublishDraft" Disabled="@(this._disabled || this._isSaving)" /><RadzenLabel Component="auth-enabled" Text="Enabled" /></RadzenStack>
-                    <RadzenFormField Text="Username" Component="auth-username" Style="width:100%;"><RadzenTextBox id="auth-username" Name="auth-username" @bind-Value="this._username" @bind-Value:after="this.PublishDraft" Immediate="true" Disabled="@(this._hasUser || !this._enabled || this._disabled || this._isSaving)" Style="width:100%;" autocomplete="username" /></RadzenFormField>
-                    @if (this._hasUser)
+                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem"><RadzenCheckBox Name="auth-enabled" AriaLabel="Enabled" @bind-Value="this._enabled" @bind-Value:after="this.HandleMethodChanged" Disabled="@(this._disabled || this._isSaving)" /><RadzenLabel Component="auth-enabled" Text="Enabled" /></RadzenStack>
+                    @if (this._enabled)
                     {
-                        <RadzenText TextStyle="TextStyle.Body1" Text="@("Disabled: " + this._disabledLabel)" /><RadzenText TextStyle="TextStyle.Body1" Text="@("2FA: " + this._twoFactorLabel)" />
+                        <RadzenSelectBar @bind-Value="this._useOidc" @bind-Value:after="this.HandleMethodChanged" TValue="bool" Disabled="@this._isSaving" aria-label="Sign-in method">
+                            <Items><RadzenSelectBarItem Text="Local account" Value="false" /><RadzenSelectBarItem Text="OpenID Connect" Value="true" /></Items>
+                        </RadzenSelectBar>
                     }
-                    @if (!this._hasUser && this._enabled && !this._disabled)
+                    @if (this.IsOidcSelected)
                     {
-                        <RadzenFieldset Text="Create administrator">
-                            <RadzenStack Gap="0.75rem">
-                                <RadzenFormField Text="Password" Component="auth-new-password"><RadzenPassword id="auth-new-password" Name="auth-new-password" @bind-Value="this._newPassword" Immediate="true" Disabled="@this._isSaving" Style="width:100%;" autocomplete="new-password" /></RadzenFormField>
-                                <RadzenFormField Text="Retype password" Component="auth-confirm-password"><ChildContent><RadzenPassword id="auth-confirm-password" Name="auth-confirm-password" @bind-Value="this._confirmPassword" Immediate="true" Disabled="@this._isSaving" Style="width:100%;" autocomplete="new-password" /></ChildContent><Helper><RadzenCompareValidator Component="auth-confirm-password" Value="@this._newPassword" Text="Passwords do not match" /></Helper></RadzenFormField>
-                            </RadzenStack>
-                        </RadzenFieldset>
+                        <RadzenFormField Text="Provider name" Component="auth-oidc-name" Style="width:100%;"><RadzenTextBox id="auth-oidc-name" Name="auth-oidc-name" @bind-Value="this._oidc.ProviderName" @bind-Value:after="this.PublishDraft" Immediate="true" Disabled="@this._isSaving" Placeholder="Pocket ID" Style="width:100%;" /></RadzenFormField>
+                        <RadzenFormField Text="Issuer URL" Component="auth-oidc-authority" Style="width:100%;"><RadzenTextBox id="auth-oidc-authority" Name="auth-oidc-authority" @bind-Value="this._oidc.Authority" @bind-Value:after="this.PublishDraft" Immediate="true" Disabled="@this._isSaving" Placeholder="https://id.example.com" Style="width:100%;" /></RadzenFormField>
+                        <RadzenFormField Text="Client ID" Component="auth-oidc-client" Style="width:100%;"><RadzenTextBox id="auth-oidc-client" Name="auth-oidc-client" @bind-Value="this._oidc.ClientId" @bind-Value:after="this.PublishDraft" Immediate="true" Disabled="@this._isSaving" Style="width:100%;" autocomplete="off" /></RadzenFormField>
+                        <RadzenFormField Text="Client secret" Component="auth-oidc-secret" Style="width:100%;"><ChildContent><RadzenPassword id="auth-oidc-secret" Name="auth-oidc-secret" @bind-Value="this._oidcClientSecret" Immediate="true" Disabled="@this._isSaving" Style="width:100%;" autocomplete="new-password" /></ChildContent><Helper>Leave empty to keep the saved secret, if any.</Helper></RadzenFormField>
+                        <RadzenFormField Text="Bivium URL" Component="auth-oidc-public-url" Style="width:100%;"><RadzenTextBox id="auth-oidc-public-url" Name="auth-oidc-public-url" @bind-Value="this._oidc.PublicUrl" @bind-Value:after="this.PublishDraft" Immediate="true" Disabled="@this._isSaving" Style="width:100%;" /></RadzenFormField>
+                        <RadzenFormField Text="Redirect URI" Component="auth-oidc-redirect" Style="width:100%;"><ChildContent><RadzenTextBox id="auth-oidc-redirect" Name="auth-oidc-redirect" Value="@this.RedirectUri" ReadOnly="true" Style="width:100%;" /></ChildContent><End><RadzenButton Icon="content_copy" title="Copy redirect URI" aria-label="Copy redirect URI" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Disabled="@this._isSaving" Click="@(() => this.ExecuteMutationAsync(() => this.HandleCopy(this.RedirectUri, "Redirect URI")))" /></End></RadzenFormField>
+                        <RadzenFormField Text="Allowed users" Component="auth-oidc-users" Style="width:100%;"><ChildContent><RadzenTextBox id="auth-oidc-users" Name="auth-oidc-users" @bind-Value="this._oidc.AllowedUsers" @bind-Value:after="this.PublishDraft" Immediate="true" Disabled="@this._isSaving" Style="width:100%;" autocomplete="off" /></ChildContent><Helper>Usernames or verified email addresses, separated by commas.</Helper></RadzenFormField>
+                        <RadzenFormField Text="Allowed group" Component="auth-oidc-group" Style="width:100%;"><RadzenTextBox id="auth-oidc-group" Name="auth-oidc-group" @bind-Value="this._oidc.AllowedGroup" @bind-Value:after="this.PublishDraft" Immediate="true" Disabled="@this._isSaving" Style="width:100%;" autocomplete="off" /></RadzenFormField>
+                    }
+                    else
+                    {
+                        <RadzenFormField Text="Username" Component="auth-username" Style="width:100%;"><RadzenTextBox id="auth-username" Name="auth-username" @bind-Value="this._username" @bind-Value:after="this.PublishDraft" Immediate="true" Disabled="@(this._hasUser || !this._enabled || this._disabled || this._isSaving)" Style="width:100%;" autocomplete="username" /></RadzenFormField>
+                        @if (this._hasUser)
+                        {
+                            <RadzenText TextStyle="TextStyle.Body1" Text="@("Disabled: " + this._disabledLabel)" /><RadzenText TextStyle="TextStyle.Body1" Text="@("2FA: " + this._twoFactorLabel)" />
+                        }
+                        @if (!this._hasUser && this._enabled && !this._disabled)
+                        {
+                            <RadzenFieldset Text="Create administrator">
+                                <RadzenStack Gap="0.75rem">
+                                    <RadzenFormField Text="Password" Component="auth-new-password"><RadzenPassword id="auth-new-password" Name="auth-new-password" @bind-Value="this._newPassword" Immediate="true" Disabled="@this._isSaving" Style="width:100%;" autocomplete="new-password" /></RadzenFormField>
+                                    <RadzenFormField Text="Retype password" Component="auth-confirm-password"><ChildContent><RadzenPassword id="auth-confirm-password" Name="auth-confirm-password" @bind-Value="this._confirmPassword" Immediate="true" Disabled="@this._isSaving" Style="width:100%;" autocomplete="new-password" /></ChildContent><Helper><RadzenCompareValidator Component="auth-confirm-password" Value="@this._newPassword" Text="Passwords do not match" /></Helper></RadzenFormField>
+                                </RadzenStack>
+                            </RadzenFieldset>
+                        }
                     }
                 </RadzenStack>
             </RadzenTemplateForm>
-            @if (this._hasUser && this._enabled && !this._disabled)
+            @if (this._hasUser && this._enabled && !this._disabled && !this.IsOidcSelected)
             {
                 <RadzenStack Orientation="Orientation.Horizontal" Wrap="FlexWrap.Wrap" Gap="0.5rem"><RadzenButton data-ui-key="auth-mfa-panel" Text="MFA" Icon="password" ButtonStyle="ButtonStyle.Secondary" Disabled="@this._isSaving" aria-expanded="@(this._mfaPanelVisible ? "true" : "false")" aria-controls="auth-mfa-section" Click="this.HandleToggleMfaPanel" /><RadzenButton data-ui-key="auth-password-panel" Text="Change password" Icon="key" ButtonStyle="ButtonStyle.Secondary" Disabled="@this._isSaving" aria-expanded="@(this._passwordPanelVisible ? "true" : "false")" aria-controls="auth-password-section" Click="this.HandleTogglePasswordPanel" /></RadzenStack>
             }
@@ -59,7 +80,7 @@
                             <RadzenText TextStyle="TextStyle.Body1" Text="Scan the QR code, then enter the current authenticator code." />
                             <RadzenImage Path="@this._qrCodeDataUrl" AlternateText="2FA QR code" Style="width:160px;height:160px;" />
                             <RadzenFormField Text="Secret" Component="auth-secret"><RadzenTextBox id="auth-secret" Name="auth-secret" Value="@this._twoFactorSecret" ReadOnly="true" Style="width:100%;" /></RadzenFormField>
-                            <RadzenButton Text="Copy secret" Icon="content_copy" ButtonStyle="ButtonStyle.Light" Disabled="@this._isSaving" Click="@(() => this.ExecuteMutationAsync(this.HandleCopyTwoFactorSecret))" />
+                            <RadzenButton Text="Copy secret" Icon="content_copy" ButtonStyle="ButtonStyle.Light" Disabled="@this._isSaving" Click="@(() => this.ExecuteMutationAsync(() => this.HandleCopy(this._twoFactorSecret, "Secret")))" />
                             <RadzenFormField Text="2FA code" Component="auth-token"><RadzenTextBox id="auth-token" Name="auth-token" @bind-Value="this._twoFactorCode" Immediate="true" Disabled="@this._isSaving" Style="width:100%;" autocomplete="one-time-code" inputmode="numeric" /></RadzenFormField>
                             <RadzenButton Text="Enable 2FA" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary" Disabled="@this._isSaving" />
                         </RadzenStack>
@@ -87,7 +108,7 @@
             {
                 <RadzenAlert AlertStyle="AlertStyle.Warning">@this._binding.Error</RadzenAlert>
             }
-            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" AlignItems="AlignItems.Center" Gap="0.75rem"><RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Disabled="@this._isSaving" Click="this.HandleCancel" /><RadzenButton Text="Save" Icon="save" ButtonType="ButtonType.Submit" form="auth-settings-form" Disabled="@this._disabled" IsBusy="@this._isSaving" ButtonStyle="ButtonStyle.Primary" /></RadzenStack>
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" AlignItems="AlignItems.Center" Gap="0.75rem"><RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Disabled="@this._isSaving" Click="this.HandleCancel" /><RadzenButton Text="@(this.IsOidcSelected ? "Test and enable" : "Save")" Icon="@(this.IsOidcSelected ? "login" : "save")" ButtonType="ButtonType.Submit" form="auth-settings-form" Disabled="@(this._disabled && !this.IsOidcSelected)" IsBusy="@this._isSaving" ButtonStyle="ButtonStyle.Primary" /></RadzenStack>
         </RadzenStack>
         </div>
     </PersistentModalShell>

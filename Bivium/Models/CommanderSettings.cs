@@ -232,6 +232,66 @@ namespace Bivium.Models
         /// </summary>
         public AuthenticationUserSettings User { get; set; }
 
+        /// <summary>
+        /// OpenID Connect sign-in; while enabled it replaces the local administrator login
+        /// </summary>
+        public OidcSettings Oidc { get; set; }
+
+        #endregion
+    }
+
+    /// <summary>
+    /// OpenID Connect provider configuration
+    /// </summary>
+    public class OidcSettings
+    {
+        #region Properties
+
+        /// <summary>
+        /// Whether sign-in goes through the provider instead of the local administrator
+        /// </summary>
+        public bool Enabled { get; set; } = false;
+
+        /// <summary>
+        /// Provider name shown on the login button
+        /// </summary>
+        public string ProviderName { get; set; } = "";
+
+        /// <summary>
+        /// Issuer URL of the provider
+        /// </summary>
+        public string Authority { get; set; } = "";
+
+        /// <summary>
+        /// Client ID registered on the provider
+        /// </summary>
+        public string ClientId { get; set; } = "";
+
+        /// <summary>
+        /// Client secret, empty for public clients
+        /// </summary>
+        public string ClientSecret { get; set; } = "";
+
+        /// <summary>
+        /// Address of Bivium as seen by the browser, without a path
+        /// </summary>
+        public string PublicUrl { get; set; } = "";
+
+        /// <summary>
+        /// Comma-separated usernames or verified email addresses allowed to sign in
+        /// </summary>
+        public string AllowedUsers { get; set; } = "";
+
+        /// <summary>
+        /// Provider group whose members are allowed to sign in
+        /// </summary>
+        public string AllowedGroup { get; set; } = "";
+
+        /// <summary>
+        /// Security stamp used to invalidate existing sessions after configuration changes
+        /// </summary>
+        public string SecurityStamp { get; set; } = "";
+
         #endregion
     }
 

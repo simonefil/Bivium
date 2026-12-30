@@ -385,6 +385,27 @@ namespace Bivium.Components.Pages
         private AuthenticationStatus _authStatus = new AuthenticationStatus();
 
         /// <summary>
+        /// Outcome code left in the address by a sign-in on the provider
+        /// </summary>
+        [SupplyParameterFromQuery(Name = "signin")]
+        private string _signInOutcome { get; set; }
+
+        /// <summary>
+        /// Message of a failed sign-in, kept after the address has been cleaned
+        /// </summary>
+        private string _signInFailureText = "";
+
+        /// <summary>
+        /// Stops the wait for the end of the session
+        /// </summary>
+        private readonly CancellationTokenSource _sessionExpirationCancellation = new CancellationTokenSource();
+
+        /// <summary>
+        /// Whether this page already waits for the end of its session
+        /// </summary>
+        private bool _sessionExpirationScheduled = false;
+
+        /// <summary>
         /// Settings change subscription used to refresh authentication state
         /// </summary>
         private IDisposable _settingsChangeSubscription;
@@ -495,6 +516,7 @@ namespace Bivium.Components.Pages
             this._settingsChangeSubscription = this._settings.OnChange(this.HandleSettingsChanged);
             this._currentTheme = RadzenThemeCatalog.NormalizeOrDefault(this._settings.CurrentValue.DefaultTheme);
             this._themeService.SetTheme(this._currentTheme);
+            this._signInFailureText = OidcService.GetFailureText(this._signInOutcome);
             await this.RefreshAuthenticationState();
         }
 
@@ -504,6 +526,9 @@ namespace Bivium.Components.Pages
         /// <param name="firstRender">Whether this is the first interactive render</param>
         protected override async System.Threading.Tasks.Task OnAfterRenderAsync(bool firstRender)
         {
+            if (firstRender)
+                await this.ReportSignInOutcomeAsync();
+
             if (!this._clientInteropInitializationStarted && this._canAccess)
             {
                 this._clientInteropInitializationStarted = true;
@@ -534,12 +559,54 @@ namespace Bivium.Components.Pages
             this._authStatus = this._authenticationService.GetStatus(state.User);
             this._canAccess = this._authenticationService.CanAccess(state.User);
             this._authReady = true;
+            this.ScheduleSessionExpiration(this._authenticationService.GetSessionExpiration(state.User));
             if (this._canAccess)
             {
                 this.EnsureClientAttachment();
                 if (this._hasActiveLease)
                     this.InitializePanels();
             }
+        }
+
+        /// <summary>
+        /// Closes the open page at the end of its session: the cookie alone is checked only on new requests
+        /// </summary>
+        /// <param name="expiration">End of the session, or null when it has none</param>
+        private void ScheduleSessionExpiration(DateTimeOffset? expiration)
+        {
+            if (this._sessionExpirationScheduled || expiration == null || !this._canAccess || !this._authStatus.OidcEnabled)
+                return;
+            this._sessionExpirationScheduled = true;
+            _ = this.InvokeAsync(async () =>
+            {
+                try
+                {
+                    // One second more: the expiration has whole seconds
+                    TimeSpan wait = expiration.Value - DateTimeOffset.UtcNow + TimeSpan.FromSeconds(1);
+                    await System.Threading.Tasks.Task.Delay(wait > TimeSpan.Zero ? wait : TimeSpan.Zero, this._sessionExpirationCancellation.Token);
+                    await this.RefreshAuthenticationState();
+                    this.StateHasChanged();
+                }
+                catch (OperationCanceledException)
+                {
+                    // Page closed before the end of the session
+                }
+            });
+        }
+
+        /// <summary>
+        /// Shows once the outcome of a sign-in on the provider and removes it from the address
+        /// </summary>
+        private async System.Threading.Tasks.Task ReportSignInOutcomeAsync()
+        {
+            if (string.IsNullOrEmpty(this._signInOutcome))
+                return;
+            if (this._signInOutcome == OidcService.RESULT_ENABLED && this._authStatus.OidcEnabled && this._authStatus.Authenticated)
+                this.NotifySuccess("OpenID Connect enabled", "");
+            else if (this._canAccess && this._signInFailureText != "")
+                this.NotifyError("Sign-in failed", this._signInFailureText);
+            // A Blazor navigation would move the focus to the page title
+            await this.JSRuntime.InvokeVoidAsync("history.replaceState", null, "", "/");
         }
 
         /// <summary>
@@ -3930,6 +3997,8 @@ namespace Bivium.Components.Pages
             if (this._isDisposed)
                 return;
             this._isDisposed = true;
+            this._sessionExpirationCancellation.Cancel();
+            this._sessionExpirationCancellation.Dispose();
             this._handoffLifetimeCancellation.Cancel();
             this._handoffDrainCancellation?.Cancel();
             this._handoffLifetimeCancellation.Dispose();

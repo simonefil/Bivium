@@ -19,7 +19,7 @@ namespace Bivium.Models
     public sealed record WorkspaceAboutDraft(string Version, string Runtime, string Platform);
 
     /// <summary>Explicit allowlist: no password, code, QR, secret or arbitrary backend response</summary>
-    public sealed record WorkspaceAuthenticationDraft(bool Enabled, bool Disabled, bool TwoFactorEnabled, bool HasUser, bool MfaPanelVisible, bool PasswordPanelVisible, string Username, string ConfiguredUsername, bool PendingMfaSetup = false);
+    public sealed record WorkspaceAuthenticationDraft(bool Enabled, bool Disabled, bool TwoFactorEnabled, bool HasUser, bool MfaPanelVisible, bool PasswordPanelVisible, string Username, string ConfiguredUsername, bool PendingMfaSetup = false, bool UseOidc = false, OidcSettings Oidc = null);
 
     /// <summary>Captured terminal identities: no callback and no OS clipboard read during hydration</summary>
     public sealed record WorkspaceTerminalContext(ImmutableArray<int> SessionIds, bool CloseWindow = false, long ClipboardRequestId = 0, string ConfirmationText = "");

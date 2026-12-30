@@ -6,7 +6,7 @@ using Microsoft.JSInterop;
 namespace Bivium.Components.Shared
 {
     /// <summary>
-    /// Login dialog for local administrator authentication
+    /// Login page for the sign-in method in use
     /// </summary>
     public partial class LoginDialog : ComponentBase
     {
@@ -19,10 +19,16 @@ namespace Bivium.Components.Shared
         public EventCallback OnLogin { get; set; }
 
         /// <summary>
-        /// Whether the configured administrator requires a TOTP code
+        /// Sign-in method in use and its requirements
         /// </summary>
         [Parameter]
-        public bool RequiresTwoFactor { get; set; } = false;
+        public AuthenticationStatus Status { get; set; }
+
+        /// <summary>
+        /// Outcome of a failed sign-in on the provider
+        /// </summary>
+        [Parameter]
+        public string FailureText { get; set; } = "";
 
         #endregion
 
@@ -43,16 +49,25 @@ namespace Bivium.Components.Shared
         /// <summary>Username field mounted in the gated page</summary>
         private Radzen.Blazor.RadzenTextBox _usernameInput;
 
+        /// <summary>Button that opens the provider, mounted instead of the username field</summary>
+        private Radzen.Blazor.RadzenButton _oidcButton;
+
         #endregion
 
         #region Private Methods
+
+        /// <summary>Shows the outcome of the sign-in that led to this page</summary>
+        protected override void OnInitialized()
+        {
+            this._statusText = this.FailureText;
+        }
 
         /// <summary>Sets the focus only on the first mount of the page</summary>
         /// <param name="firstRender">First real render</param>
         protected override async System.Threading.Tasks.Task OnAfterRenderAsync(bool firstRender)
         {
             if (firstRender)
-                await this._usernameInput.Element.FocusAsync();
+                await (this._oidcButton?.Element ?? this._usernameInput.Element).FocusAsync();
         }
 
         /// <summary>
@@ -64,6 +79,15 @@ namespace Bivium.Components.Shared
             {
                 this._jsModule = await this.JSRuntime.InvokeAsync<IJSObjectReference>("import", "./js/interop.js");
             }
+        }
+
+        /// <summary>
+        /// Leaves the page for the provider, passing through the public address that receives the response
+        /// </summary>
+        private void HandleOidcLogin()
+        {
+            this._isSubmitting = true;
+            this.NavigationManager.NavigateTo(this.Status.OidcLoginUrl, true);
         }
 
         /// <summary>

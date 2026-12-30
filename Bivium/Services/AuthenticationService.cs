@@ -12,7 +12,7 @@ using QRCoder;
 namespace Bivium.Services
 {
     /// <summary>
-    /// Handles local administrator authentication, lockout, and TOTP setup
+    /// Handles administrator sessions, local login, lockout, and TOTP setup
     /// </summary>
     public class AuthenticationService
     {
@@ -25,6 +25,9 @@ namespace Bivium.Services
         private const string GENERIC_LOGIN_ERROR = "Invalid credentials";
 
         private const string SECURITY_STAMP_CLAIM = "BiviumSecurityStamp";
+
+        /// <summary>End of an OpenID Connect session as Unix seconds; the open page also honors it</summary>
+        private const string SESSION_EXPIRATION_CLAIM = "BiviumSessionExpiration";
 
         #endregion
 
@@ -84,7 +87,7 @@ namespace Bivium.Services
         public bool IsAuthenticationRequired()
         {
             AuthenticationSettings auth = this.GetAuthenticationSettings();
-            bool result = auth.Enabled && this.HasConfiguredUser(auth);
+            bool result = this.IsRequired(auth);
             return result;
         }
 
@@ -96,18 +99,7 @@ namespace Bivium.Services
         public bool CanAccess(ClaimsPrincipal principal)
         {
             AuthenticationSettings auth = this.GetAuthenticationSettings();
-            bool result = true;
-
-            if (auth.Enabled && this.HasConfiguredUser(auth))
-            {
-                AuthenticationUserSettings user = auth.User;
-                result = false;
-                if (principal != null && principal.Identity != null && principal.Identity.IsAuthenticated && !user.Disabled && string.Equals(principal.Identity.Name, user.Username, StringComparison.OrdinalIgnoreCase) && this.PrincipalHasCurrentSecurityStamp(principal, user))
-                {
-                    result = true;
-                }
-            }
-
+            bool result = !this.IsRequired(auth) || this.IsCurrentPrincipal(auth, principal);
             return result;
         }
 
@@ -118,22 +110,7 @@ namespace Bivium.Services
         /// <returns>True if settings can be managed</returns>
         public bool CanManageSettings(ClaimsPrincipal principal)
         {
-            AuthenticationSettings auth = this.GetAuthenticationSettings();
-            bool result;
-
-            if (!this.HasConfiguredUser(auth))
-            {
-                result = true;
-            }
-            else if (!auth.Enabled)
-            {
-                result = true;
-            }
-            else
-            {
-                result = this.CanAccess(principal);
-            }
-
+            bool result = this.CanAccess(principal);
             return result;
         }
 
@@ -150,8 +127,8 @@ namespace Bivium.Services
             AuthenticationStatus result = new AuthenticationStatus();
             result.Enabled = auth.Enabled;
             result.HasUser = this.HasConfiguredUser(auth);
-            result.Required = auth.Enabled && this.HasConfiguredUser(auth);
-            result.Authenticated = principal != null && principal.Identity != null && principal.Identity.IsAuthenticated && user != null && !user.Disabled && string.Equals(principal.Identity.Name, user.Username, StringComparison.OrdinalIgnoreCase) && this.PrincipalHasCurrentSecurityStamp(principal, user);
+            result.Required = this.IsRequired(auth);
+            result.Authenticated = this.IsCurrentPrincipal(auth, principal);
             result.CanManageSettings = this.CanManageSettings(principal);
 
             if (user != null)
@@ -161,6 +138,78 @@ namespace Bivium.Services
                 result.TwoFactorEnabled = user.TwoFactor != null && user.TwoFactor.Enabled && !string.IsNullOrWhiteSpace(user.TwoFactor.Secret);
             }
 
+            if (this.IsOidcActive(auth))
+            {
+                result.OidcEnabled = true;
+                result.OidcProviderName = auth.Oidc.ProviderName ?? "";
+                result.OidcLoginUrl = auth.Oidc.PublicUrl + OidcService.LOGIN_PATH;
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Gets the saved OpenID Connect settings, enabled or not
+        /// </summary>
+        /// <returns>Saved settings, or null when never configured</returns>
+        public OidcSettings GetOidcSettings()
+        {
+            return this.GetAuthenticationSettings().Oidc;
+        }
+
+        /// <summary>
+        /// Gets whether sign-in currently goes through the OpenID Connect provider
+        /// </summary>
+        /// <returns>True if the local login is replaced by the provider</returns>
+        public bool IsOidcActive()
+        {
+            return this.IsOidcActive(this.GetAuthenticationSettings());
+        }
+
+        /// <summary>
+        /// Saves verified OpenID Connect settings, replaces the local login and closes every existing session
+        /// </summary>
+        /// <param name="settings">Settings proven by a successful sign-in</param>
+        public void ActivateOidc(OidcSettings settings)
+        {
+            this.UpdateAuthenticationNode(authNode =>
+            {
+                settings.Enabled = true;
+                settings.SecurityStamp = Guid.NewGuid().ToString("N");
+                authNode["Enabled"] = true;
+                authNode["Oidc"] = JsonSerializer.SerializeToNode(settings);
+                if (authNode["User"] is JsonObject userNode)
+                {
+                    userNode["SecurityStamp"] = Guid.NewGuid().ToString("N");
+                }
+            });
+            this.CancelPendingTwoFactorSetup();
+        }
+
+        /// <summary>
+        /// Creates the administrator principal for a user admitted through the provider
+        /// </summary>
+        /// <param name="username">Name reported by the provider</param>
+        /// <param name="expiration">Absolute end of the session</param>
+        /// <returns>Claims principal</returns>
+        public ClaimsPrincipal CreateOidcPrincipal(string username, DateTimeOffset expiration)
+        {
+            Claim expirationClaim = new Claim(SESSION_EXPIRATION_CLAIM, expiration.ToUnixTimeSeconds().ToString());
+            return this.CreatePrincipal(username, this.GetOidcSettings().SecurityStamp, expirationClaim);
+        }
+
+        /// <summary>
+        /// Gets the absolute end of a session, when it has one
+        /// </summary>
+        /// <param name="principal">Session principal</param>
+        /// <returns>End of the session, or null for sessions without an absolute end</returns>
+        public DateTimeOffset? GetSessionExpiration(ClaimsPrincipal principal)
+        {
+            DateTimeOffset? result = null;
+            if (long.TryParse(principal?.FindFirstValue(SESSION_EXPIRATION_CLAIM), out long seconds))
+            {
+                result = DateTimeOffset.FromUnixTimeSeconds(seconds);
+            }
             return result;
         }
 
@@ -179,7 +228,7 @@ namespace Bivium.Services
             AuthenticationUserSettings user = auth.User;
             bool valid = false;
 
-            if (!auth.Enabled || !this.HasConfiguredUser(auth))
+            if (!auth.Enabled || this.IsOidcActive(auth) || !this.HasConfiguredUser(auth))
             {
                 return result;
             }
@@ -215,7 +264,7 @@ namespace Bivium.Services
                 this.ResetFailures();
                 result.Success = true;
                 result.ErrorMessage = "";
-                result.Principal = this.CreatePrincipal(user);
+                result.Principal = this.CreatePrincipal(user.Username, user.SecurityStamp);
             }
             else
             {
@@ -261,7 +310,7 @@ namespace Bivium.Services
 
             bool usernameChanged = hasUser && !string.IsNullOrWhiteSpace(username) && !string.Equals(username, current.User.Username, StringComparison.OrdinalIgnoreCase);
             bool passwordChanged = !string.IsNullOrWhiteSpace(password);
-            bool enabledChanged = hasUser && current.Enabled != request.Enabled;
+            bool enabledChanged = hasUser && (current.Enabled != request.Enabled || this.IsOidcActive(current));
 
             if (hasUser && passwordChanged)
             {
@@ -317,6 +366,10 @@ namespace Bivium.Services
             this.UpdateAuthenticationNode(authNode =>
             {
                 authNode["Enabled"] = request.Enabled;
+                if (authNode["Oidc"] is JsonObject oidcNode)
+                {
+                    oidcNode["Enabled"] = false;
+                }
 
                 if (!string.IsNullOrWhiteSpace(username))
                 {
@@ -609,6 +662,54 @@ namespace Bivium.Services
         }
 
         /// <summary>
+        /// Gets whether the provider replaces the local login
+        /// </summary>
+        /// <param name="auth">Authentication settings</param>
+        /// <returns>True if OpenID Connect is in use</returns>
+        private bool IsOidcActive(AuthenticationSettings auth)
+        {
+            return auth.Enabled && auth.Oidc != null && auth.Oidc.Enabled;
+        }
+
+        /// <summary>
+        /// Gets whether the settings require a sign-in
+        /// </summary>
+        /// <param name="auth">Authentication settings</param>
+        /// <returns>True if a sign-in is required</returns>
+        private bool IsRequired(AuthenticationSettings auth)
+        {
+            return this.IsOidcActive(auth) || (auth.Enabled && this.HasConfiguredUser(auth));
+        }
+
+        /// <summary>
+        /// Gets whether a principal belongs to a valid session of the sign-in method in use
+        /// </summary>
+        /// <param name="auth">Authentication settings</param>
+        /// <param name="principal">Principal to check</param>
+        /// <returns>True if the session is valid</returns>
+        private bool IsCurrentPrincipal(AuthenticationSettings auth, ClaimsPrincipal principal)
+        {
+            bool result = false;
+
+            if (principal != null && principal.Identity != null && principal.Identity.IsAuthenticated)
+            {
+                if (this.IsOidcActive(auth))
+                {
+                    // An OpenID Connect session always carries a stamp and an end: anything else is a session of another method
+                    DateTimeOffset? expiration = this.GetSessionExpiration(principal);
+                    result = !string.IsNullOrWhiteSpace(auth.Oidc.SecurityStamp) && this.PrincipalHasCurrentSecurityStamp(principal, auth.Oidc.SecurityStamp) && expiration > DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    AuthenticationUserSettings user = auth.User;
+                    result = user != null && !user.Disabled && string.Equals(principal.Identity.Name, user.Username, StringComparison.OrdinalIgnoreCase) && this.PrincipalHasCurrentSecurityStamp(principal, user.SecurityStamp);
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
         /// Validates configured TOTP settings
         /// </summary>
         /// <param name="user">User settings</param>
@@ -824,16 +925,19 @@ namespace Bivium.Services
         }
 
         /// <summary>
-        /// Creates an authenticated principal for the local admin
+        /// Creates an authenticated administrator principal
         /// </summary>
-        /// <param name="user">User settings</param>
+        /// <param name="username">Administrator name</param>
+        /// <param name="securityStamp">Current stamp of the sign-in method</param>
+        /// <param name="additionalClaims">Claims specific to the sign-in method</param>
         /// <returns>Claims principal</returns>
-        private ClaimsPrincipal CreatePrincipal(AuthenticationUserSettings user)
+        private ClaimsPrincipal CreatePrincipal(string username, string securityStamp, params Claim[] additionalClaims)
         {
             List<Claim> claims = new List<Claim>();
-            claims.Add(new Claim(ClaimTypes.Name, user.Username));
+            claims.Add(new Claim(ClaimTypes.Name, username));
             claims.Add(new Claim(ClaimTypes.Role, "Administrator"));
-            claims.Add(new Claim(SECURITY_STAMP_CLAIM, user.SecurityStamp ?? ""));
+            claims.Add(new Claim(SECURITY_STAMP_CLAIM, securityStamp ?? ""));
+            claims.AddRange(additionalClaims);
 
             ClaimsIdentity identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
             ClaimsPrincipal result = new ClaimsPrincipal(identity);
@@ -844,11 +948,10 @@ namespace Bivium.Services
         /// Gets whether a principal has the current security stamp
         /// </summary>
         /// <param name="principal">Principal to check</param>
-        /// <param name="user">Current user settings</param>
+        /// <param name="currentStamp">Current stamp of the sign-in method</param>
         /// <returns>True if the stamp matches</returns>
-        private bool PrincipalHasCurrentSecurityStamp(ClaimsPrincipal principal, AuthenticationUserSettings user)
+        private bool PrincipalHasCurrentSecurityStamp(ClaimsPrincipal principal, string currentStamp)
         {
-            string currentStamp = user.SecurityStamp ?? "";
             string principalStamp = principal.FindFirstValue(SECURITY_STAMP_CLAIM) ?? "";
 
             bool result;
