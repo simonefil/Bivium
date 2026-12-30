@@ -61,6 +61,17 @@ namespace Bivium.Models
             "image/x-icon"
         };
 
+        /// <summary>
+        /// Audio codecs, as named by ffprobe, played by the video element; every other codec is converted by the server
+        /// </summary>
+        private static readonly HashSet<string> BROWSER_AUDIO_CODECS = new HashSet<string>
+        {
+            "aac",
+            "mp3",
+            "opus",
+            "flac"
+        };
+
         #endregion
 
         #region Public Methods
@@ -105,6 +116,13 @@ namespace Bivium.Models
         {
             return contentType.StartsWith("image/", StringComparison.Ordinal) && !BROWSER_IMAGE_TYPES.Contains(contentType);
         }
+
+        /// <summary>
+        /// Checks whether the audio of a video is converted by the server
+        /// </summary>
+        /// <param name="codec">Codec name given by ffprobe</param>
+        /// <returns>True when the video element must not play it</returns>
+        public static bool NeedsAudioConversion(string codec) => !BROWSER_AUDIO_CODECS.Contains(codec);
 
         /// <summary>
         /// Chooses the icon of the viewer for a file

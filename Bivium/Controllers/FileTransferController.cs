@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
 using Microsoft.Net.Http.Headers;
 using Bivium.Models;
 using Bivium.Services;
@@ -39,6 +40,11 @@ namespace Bivium.Controllers
         /// </summary>
         private readonly IImageConversionService _imageConversionService;
 
+        /// <summary>
+        /// Converter of the audio tracks that not every browser can play
+        /// </summary>
+        private readonly IAudioConversionService _audioConversionService;
+
         #endregion
 
         #region Constructor
@@ -49,11 +55,13 @@ namespace Bivium.Controllers
         /// <param name="securityService">Security service instance</param>
         /// <param name="workspaceService">Global workspace</param>
         /// <param name="imageConversionService">Image converter</param>
-        public FileTransferController(SecurityService securityService, BiviumWorkspaceService workspaceService, IImageConversionService imageConversionService)
+        /// <param name="audioConversionService">Audio converter</param>
+        public FileTransferController(SecurityService securityService, BiviumWorkspaceService workspaceService, IImageConversionService imageConversionService, IAudioConversionService audioConversionService)
         {
             this._securityService = securityService;
             this._workspaceService = workspaceService;
             this._imageConversionService = imageConversionService;
+            this._audioConversionService = audioConversionService;
         }
 
         #endregion
@@ -121,6 +129,36 @@ namespace Bivium.Controllers
                 // Without a conversion the original is still good for the browsers that can decode it
             }
             return this.PhysicalFile(path, contentType, file.LastWriteTimeUtc, new EntityTagHeaderValue("\"" + version + "\""), true);
+        }
+
+        /// <summary>
+        /// Streams a video with its audio converted, from a position to the end
+        /// </summary>
+        /// <param name="path">Full file path (query parameter)</param>
+        /// <param name="track">Position of the audio stream in the file (query parameter)</param>
+        /// <param name="start">Position in seconds (query parameter)</param>
+        /// <returns>Matroska content, or 500 when the video cannot be converted</returns>
+        [HttpGet("view-converted")]
+        public async System.Threading.Tasks.Task<IActionResult> ViewConvertedAsync([FromQuery] string path, [FromQuery] int track, [FromQuery] double start)
+        {
+            IActionResult error = this.ValidateFilePath(path);
+            if (error != null)
+                return error;
+            if (!ViewerMediaTypes.IsVideo(path))
+                return this.StatusCode(415, "Format not supported by the viewer");
+            if (track < 0 || !double.IsFinite(start) || start < 0)
+                return this.BadRequest("Invalid position");
+
+            // A paused video stops reading: the server must not take it for a dead connection
+            IHttpMinResponseDataRateFeature dataRate = this.HttpContext.Features.Get<IHttpMinResponseDataRateFeature>();
+            if (dataRate != null)
+                dataRate.MinDataRate = null;
+            this.Response.Headers.CacheControl = "no-store";
+            this.Response.ContentType = "video/x-matroska";
+            if (await this._audioConversionService.StreamAsync(path, track, start, this.Response.Body, this.HttpContext.RequestAborted) || this.Response.HasStarted)
+                return new EmptyResult();
+            this.Response.Clear();
+            return this.StatusCode(500, "Video not converted");
         }
 
         /// <summary>

@@ -22,7 +22,7 @@ Runs on Linux, Windows and macOS. Accessible from any browser.
 
 **Built-in editor** powered by Monaco Editor with syntax highlighting for 40+ file types, including common languages (C#, Python, Go, Rust, TypeScript, etc.) and configuration formats (JSON, YAML, Dockerfile, etc.).
 
-**Image and video viewer** (Enter, double click or F3) — moves through the images and videos of the folder with the side arrows, the Left/Right keys or a swipe. Double click, wheel and pinch zoom images. Formats: JPG, PNG, GIF, WebP, AVIF, SVG, BMP, ICO, HEIC, TIFF, MP4, M4V, MOV, WebM, OGV and MKV, as far as the browser can decode them. HEIC and TIFF images are converted to JPEG by the server, so every browser shows them, except TIFF images stored in tiles or with JPEG compression. The download is always the original file.
+**Image and video viewer** (Enter, double click or F3) — moves through the images and videos of the folder with the side arrows, the Left/Right keys or a swipe. Double click, wheel and pinch zoom images. Formats: JPG, PNG, GIF, WebP, AVIF, SVG, BMP, ICO, HEIC, TIFF, MP4, M4V, MOV, WebM, OGV and MKV, as far as the browser can decode them. HEIC and TIFF images are converted to JPEG by the server, so every browser shows them, except TIFF images stored in tiles or with JPEG compression. The audio of videos is played directly when it is AAC, MP3, Opus or FLAC; every other codec (AC3, E-AC3, DTS, TrueHD, PCM and so on) is converted by the server while the video plays, and the images are never re-encoded. The download is always the original file.
 
 **Persistent built-in terminal** (F12) — terminal processes, tabs and up to 100 MB of output per tab survive browser and network disconnections while Bivium remains running. Long histories remain responsive.
 
@@ -196,7 +196,7 @@ Then run the compiled binary:
 ./dist/Bivium --port 5000
 ```
 
-[ffmpeg](https://ffmpeg.org/) 9.1 in the `PATH` of Bivium is needed to show HEIC and TIFF images; versions older than 8.1 are ignored because they return only a part of HEIC photos. Everything else works without it. The Docker image already includes it.
+[ffmpeg](https://ffmpeg.org/) 9.1, with its `ffprobe`, in the `PATH` of Bivium is needed to show HEIC and TIFF images and to convert the audio of videos; versions older than 8.1 are ignored because they return only a part of HEIC photos. Everything else works without it. The Docker image already includes it.
 
 The port can also be set via the `BIVIUM_PORT` environment variable. `BIVIUM_HOME` controls which directory the panels open on startup — when not set, it defaults to the current user's home directory.
 
@@ -232,7 +232,7 @@ Login sessions last up to 8 hours and are extended while the application is in u
 - [QRCoder](https://github.com/codebude/QRCoder) 1.6.0 — QR code generation for 2FA setup
 - [SharpCompress](https://github.com/adamhathcock/sharpcompress) 0.48.1 — archive format support
 - [ZstdSharp](https://github.com/oleg-st/ZstdSharp) 0.8.7 — Zstandard compression
-- [ffmpeg](https://ffmpeg.org/) 9.1 — HEIC and TIFF conversion, external program
+- [ffmpeg](https://ffmpeg.org/) 9.1 — HEIC, TIFF and video audio conversion, external program
 - [Monaco Editor](https://microsoft.github.io/monaco-editor/) — file editor
 - [Porta.Pty](https://github.com/tomlm/Porta.Pty) 1.0.7 — native PTYs on Windows, macOS and Linux
 - [XTerm.NET](https://github.com/tomlm/XTerm.NET) 3.0.0 — server-side VT terminal model

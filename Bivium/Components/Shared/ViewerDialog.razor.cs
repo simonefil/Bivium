@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using Bivium.Models;
+using Bivium.Services;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -27,6 +28,14 @@ namespace Bivium.Components.Shared
         /// <summary>Requests the download of a file</summary>
         [Parameter]
         public EventCallback<string> OnDownload { get; set; }
+
+        #endregion
+
+        #region Injected Services
+
+        /// <summary>Finds the audio that the video element cannot play</summary>
+        [Inject]
+        private IAudioConversionService _audioConversionService { get; set; }
 
         #endregion
 
@@ -58,6 +67,12 @@ namespace Bivium.Components.Shared
 
         /// <summary>Whether the mounted media has been paused for a hidden window</summary>
         private bool _isPaused;
+
+        /// <summary>Ends the loading of the mounted video when another file takes its place</summary>
+        private CancellationTokenSource _loading;
+
+        /// <summary>Audio converted by the server for the mounted video, or null when the video plays its own</summary>
+        private ConvertedAudioTrack _audioTrack;
 
         #endregion
 
@@ -113,6 +128,17 @@ namespace Bivium.Components.Shared
             this.ApplySession(this._workspaceService.GetViewerSession(this.GetClientToken()));
             this.StateHasChanged();
             await this.OnNavigated.InvokeAsync(this._session);
+        }
+
+        /// <summary>Finds the position from which the converted video really starts</summary>
+        /// <param name="start">Requested position in seconds</param>
+        /// <returns>Position in seconds</returns>
+        [JSInvokable]
+        public async Task<double> GetStreamStart(double start)
+        {
+            if (this._isDisposed || this._audioTrack == null || !double.IsFinite(start) || start <= 0)
+                return 0;
+            return await this._audioConversionService.GetStreamStartAsync(this._session.FilePath, this._audioTrack, start, this._loading.Token);
         }
 
         /// <summary>Closes the viewer on the Escape captured by the window</summary>
@@ -253,6 +279,7 @@ namespace Bivium.Components.Shared
                 if (this._mounted == null)
                     return;
                 this._mounted = null;
+                this.CancelLoading();
                 await this._viewerModule.InvokeVoidAsync("releaseMedia");
             }
             else if (!this._isVisible)
@@ -269,9 +296,52 @@ namespace Bivium.Components.Shared
                 if (this._mounted == wanted)
                     return;
                 this._mounted = wanted;
+                this.CancelLoading();
                 string url = this._fileExists ? "/api/FileTransfer/view?path=" + Uri.EscapeDataString(this._session.FilePath) + "&v=" + this._fileVersion : null;
-                await this._viewerModule.InvokeVoidAsync("showMedia", "viewer-stage", url, this.GetTitle(), ViewerMediaTypes.IsVideo(this._session.FilePath), this._dotNetRef);
+                if (url != null && ViewerMediaTypes.IsVideo(this._session.FilePath))
+                {
+                    this._loading = new CancellationTokenSource();
+                    CancellationToken loadingToken = this._loading.Token;
+                    await this._viewerModule.InvokeVoidAsync("releaseMedia");
+                    _ = this.ShowVideoAsync(url, loadingToken);
+                }
+                else
+                    await this._viewerModule.InvokeVoidAsync("showMedia", "viewer-stage", url, this.GetTitle(), false, this._dotNetRef);
             }
+        }
+
+        /// <summary>Shows a video after choosing whether the browser gets the original or one with the audio converted</summary>
+        /// <param name="url">URL of the original</param>
+        /// <param name="cancellationToken">Cancelled when another file takes its place</param>
+        private async Task ShowVideoAsync(string url, CancellationToken cancellationToken)
+        {
+            try
+            {
+                string filePath = this._session.FilePath;
+                ConvertedAudioTrack track = await this._audioConversionService.GetTrackAsync(filePath, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                this._audioTrack = track;
+                object converted = track == null ? null : new
+                {
+                    url = "/api/FileTransfer/view-converted?path=" + Uri.EscapeDataString(filePath) + "&track=" + track.Index,
+                    duration = track.Duration
+                };
+                await this._viewerModule.InvokeVoidAsync("showMedia", cancellationToken, "viewer-stage", url, Path.GetFileName(filePath), true, this._dotNetRef, converted);
+                // The window may have been hidden in the meantime, when there was nothing to pause
+                if (this._isPaused)
+                    await this._viewerModule.InvokeVoidAsync("pauseMedia", cancellationToken);
+            }
+            catch (Exception ex) when (ex is JSDisconnectedException || ex is OperationCanceledException || ex is ObjectDisposedException)
+            {
+            }
+        }
+
+        /// <summary>Ends the loading of the file that leaves the stage</summary>
+        private void CancelLoading()
+        {
+            this._loading?.Cancel();
+            this._loading = null;
+            this._audioTrack = null;
         }
 
         /// <summary>Confirms the final geometry; the file is already in the workspace</summary>
@@ -292,7 +362,11 @@ namespace Bivium.Components.Shared
         /// <summary>
         /// Stops playback and network load
         /// </summary>
-        protected override Task ReleaseContentAsync() => ReleaseModuleAsync(this._viewerModule, "releaseMedia");
+        protected override Task ReleaseContentAsync()
+        {
+            this.CancelLoading();
+            return ReleaseModuleAsync(this._viewerModule, "releaseMedia");
+        }
 
         #endregion
     }

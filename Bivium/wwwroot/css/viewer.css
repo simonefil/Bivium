@@ -10,6 +10,7 @@
 .viewer-body {
     position: relative;
     display: flex;
+    flex-direction: column;
     flex: 1;
     min-height: 0;
     background-color: var(--rz-base-background-color);
@@ -21,6 +22,7 @@
     align-items: center;
     justify-content: center;
     min-width: 0;
+    min-height: 0;
     overflow: hidden;
     /* Focused whenever the window is active, which the titlebar already shows */
     outline: none;
@@ -70,6 +72,29 @@ video.viewer-media {
 
 .viewer-nav-previous { inset-inline-start: 0.5rem; }
 .viewer-nav-next { inset-inline-end: 0.5rem; }
+
+.viewer-player {
+    display: none;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.5rem;
+}
+
+.viewer-stage[data-converted] ~ .viewer-player { display: flex; }
+
+.viewer-player input {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    accent-color: var(--rz-primary);
+}
+
+.viewer-player .viewer-volume { flex: 0 1 6rem; }
+
+.viewer-time {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
 
 @media (max-width: 767px) {
     .viewer-window {

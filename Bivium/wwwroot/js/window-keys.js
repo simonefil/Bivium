@@ -23,6 +23,8 @@ export function registerWindowKeys(windowId, dotNetRef, bindings) {
         if (isBlockingModalOpen() || globalThis[Symbol.for('bivium.desktopPublications')]?.freeze) return;
         // An open dropdown consumes Escape to close its own popup
         if (active.closest('[role="combobox"][aria-expanded="true"]')) return;
+        // The arrows move a focused slider
+        if (event.key.startsWith('Arrow') && active.matches('input[type="range"]')) return;
         // The browser leaves fullscreen with Escape
         if (event.key === 'Escape' && document.fullscreenElement) return;
         event.preventDefault();

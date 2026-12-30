@@ -11,6 +11,14 @@
         </div>
         <RadzenButton class="viewer-nav viewer-nav-previous" Icon="chevron_left" ButtonStyle="ButtonStyle.Light" Click="@(() => this.OnViewerNavigate(-1))" Disabled="@(this.GetNeighbor(-1) == null)" aria-label="Previous file" data-focus-key="viewer-previous" />
         <RadzenButton class="viewer-nav viewer-nav-next" Icon="chevron_right" ButtonStyle="ButtonStyle.Light" Click="@(() => this.OnViewerNavigate(1))" Disabled="@(this.GetNeighbor(1) == null)" aria-label="Next file" data-focus-key="viewer-next" />
+        <div id="viewer-player" class="viewer-player">
+            <RadzenButton Icon="play_arrow" ButtonStyle="ButtonStyle.Light" Variant="Variant.Text" Size="ButtonSize.Small" aria-label="Play" data-player="play" data-focus-key="viewer-play" />
+            <input type="range" min="0" step="any" value="0" aria-label="Position" data-player="position" data-focus-key="viewer-position" />
+            <span class="viewer-time" data-player="time"></span>
+            <RadzenButton Icon="volume_up" ButtonStyle="ButtonStyle.Light" Variant="Variant.Text" Size="ButtonSize.Small" aria-label="Mute" data-player="mute" data-focus-key="viewer-mute" />
+            <input type="range" class="viewer-volume" min="0" max="1" step="any" value="1" aria-label="Volume" data-player="volume" data-focus-key="viewer-volume" />
+            <RadzenButton Icon="fullscreen" ButtonStyle="ButtonStyle.Light" Variant="Variant.Text" Size="ButtonSize.Small" aria-label="Fullscreen" data-player="fullscreen" data-focus-key="viewer-fullscreen" />
+        </div>
     </div>
 
     <div class="viewer-statusbar bivium-modeless-statusbar rz-py-2 rz-ps-2">

@@ -1,4 +1,6 @@
 // Bivium media viewer - The media element lives here, outside the Blazor render tree
+import { mountPlayer } from './viewer-player.js';
+
 const MAX_SCALE = 8;
 const SWIPE_DISTANCE = 50;
 const DOUBLE_TAP_DELAY = 300;
@@ -15,8 +17,9 @@ let current = null;
  * @param {string} name - File name, used as alternative text.
  * @param {boolean} video - True for a video.
  * @param {object} dotNetRef - DotNetObjectReference of the component.
+ * @param {{url: string, duration: number}} converted - Stream that replaces a video whose audio is converted by the server, or null.
  */
-export function showMedia(stageId, url, name, video, dotNetRef) {
+export function showMedia(stageId, url, name, video, dotNetRef, converted = null) {
     releaseMedia();
     const stage = document.getElementById(stageId);
     if (!stage) return;
@@ -35,7 +38,8 @@ export function showMedia(stageId, url, name, video, dotNetRef) {
     stage.dataset.state = 'loading';
     media.className = 'viewer-media';
     if (video) {
-        media.controls = true;
+        // A converted stream has its own controls
+        media.controls = !converted;
         media.playsInline = true;
         media.setAttribute('aria-label', name);
     } else {
@@ -44,7 +48,8 @@ export function showMedia(stageId, url, name, video, dotNetRef) {
     }
 
     const options = { signal: controller.signal };
-    media.addEventListener('error', () => { failMedia(stage); }, options);
+    let player = null;
+    media.addEventListener('error', () => { if (!player?.recover()) failMedia(stage); }, options);
     media.addEventListener(video ? 'loadedmetadata' : 'load', function () {
         // A container whose video track cannot be decoded still loads with its audio
         if (video && media.videoWidth === 0) {
@@ -55,8 +60,13 @@ export function showMedia(stageId, url, name, video, dotNetRef) {
         stage.dataset.state = 'ready';
     }, options);
     mountGestures(item, dotNetRef, options);
-    media.src = url;
     stage.append(media);
+    stage.toggleAttribute('data-converted', converted !== null);
+    if (converted) {
+        player = mountPlayer(media, converted, dotNetRef, controller.signal);
+        return;
+    }
+    media.src = url;
     // The browser may refuse audible autoplay: the video stays paused with its controls
     if (video) media.play().catch(function () { });
 }
@@ -77,6 +87,7 @@ export function releaseMedia() {
         if (video) media.load();
         media.remove();
         stage.classList.remove('viewer-pannable');
+        stage.removeAttribute('data-converted');
     }
 }
 
