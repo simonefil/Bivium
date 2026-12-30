@@ -184,7 +184,7 @@ Then open `http://your-host:5000` in your browser.
 
 ## Running standalone
 
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 10.0.401 or newer and the .NET runtime 10.0.12 or newer. The supported build configurations are `Debug` and `Release`; both use the Radzen UI.
+Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 10.0.405 or newer and the .NET runtime 10.0.16 or newer. The supported build configurations are `Debug` and `Release`; both use the Radzen UI.
 
 ```bash
 dotnet publish Bivium/Bivium.csproj -c Release -o dist
