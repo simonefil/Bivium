@@ -59,6 +59,8 @@ builder.Services.AddSingleton<IFileSystemService, FileSystemService>();
 builder.Services.AddSingleton<IFileOperationService, FileOperationService>();
 builder.Services.AddSingleton<IPermissionService, PermissionService>();
 builder.Services.AddSingleton<IArchiveService, ArchiveService>();
+builder.Services.AddSingleton<FfmpegRunner>();
+builder.Services.AddSingleton<IImageConversionService, ImageConversionService>();
 builder.Services.AddRadzenComponents();
 
 builder.Services.AddControllers(ConfigureControllers);

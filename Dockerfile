@@ -11,6 +11,8 @@ RUN dotnet publish Bivium/Bivium.csproj -c Release -p:Version=${VERSION} -o /app
 # Stage 2: Runtime
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.12
 WORKDIR /app
+# The ffmpeg packaged by the distribution is too old: it returns a single tile of a HEIC photo
+COPY --from=mwader/static-ffmpeg:9.1-1 /ffmpeg /usr/local/bin/
 COPY --from=build /app .
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8

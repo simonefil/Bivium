@@ -17,6 +17,11 @@ namespace Bivium.Models
         public const string SVG_CONTENT_TYPE = "image/svg+xml";
 
         /// <summary>
+        /// Content type of TIFF images
+        /// </summary>
+        private const string TIFF_CONTENT_TYPE = "image/tiff";
+
+        /// <summary>
         /// Content type by extension; ".ts" is absent because it belongs to TypeScript sources
         /// </summary>
         private static readonly Dictionary<string, string> CONTENT_TYPES = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -31,14 +36,29 @@ namespace Bivium.Models
             { ".bmp", "image/bmp" },
             { ".ico", "image/x-icon" },
             { ".heic", "image/heic" },
-            { ".tiff", "image/tiff" },
-            { ".tif", "image/tiff" },
+            { ".tiff", TIFF_CONTENT_TYPE },
+            { ".tif", TIFF_CONTENT_TYPE },
             { ".mp4", "video/mp4" },
             { ".m4v", "video/mp4" },
             { ".mov", "video/quicktime" },
             { ".webm", "video/webm" },
             { ".ogv", "video/ogg" },
             { ".mkv", "video/x-matroska" }
+        };
+
+        /// <summary>
+        /// Image types that every browser shows by itself; the other images are converted by the server
+        /// </summary>
+        private static readonly HashSet<string> BROWSER_IMAGE_TYPES = new HashSet<string>
+        {
+            "image/jpeg",
+            "image/png",
+            "image/gif",
+            "image/webp",
+            "image/avif",
+            SVG_CONTENT_TYPE,
+            "image/bmp",
+            "image/x-icon"
         };
 
         #endregion
@@ -64,6 +84,26 @@ namespace Bivium.Models
         public static bool IsVideo(string fileName)
         {
             return TryGetContentType(fileName, out string contentType) && contentType.StartsWith("video/", StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Checks whether a file is a TIFF image
+        /// </summary>
+        /// <param name="fileName">File name or path</param>
+        /// <returns>True for a TIFF image</returns>
+        public static bool IsTiff(string fileName)
+        {
+            return TryGetContentType(fileName, out string contentType) && contentType == TIFF_CONTENT_TYPE;
+        }
+
+        /// <summary>
+        /// Checks whether a content type of the viewer is an image to convert before serving it
+        /// </summary>
+        /// <param name="contentType">Content type of the file</param>
+        /// <returns>True when the image must be converted</returns>
+        public static bool NeedsConversion(string contentType)
+        {
+            return contentType.StartsWith("image/", StringComparison.Ordinal) && !BROWSER_IMAGE_TYPES.Contains(contentType);
         }
 
         /// <summary>

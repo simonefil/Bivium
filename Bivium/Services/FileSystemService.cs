@@ -1,5 +1,4 @@
 using Bivium.Models;
-using System.Diagnostics;
 
 namespace Bivium.Services
 {
@@ -358,46 +357,21 @@ namespace Bivium.Services
 
             try
             {
-                ProcessStartInfo startInfo = new ProcessStartInfo();
-                startInfo.FileName = "stat";
-                startInfo.RedirectStandardOutput = true;
-                startInfo.RedirectStandardError = true;
-                startInfo.UseShellExecute = false;
-                startInfo.CreateNoWindow = true;
-
-                if (OperatingSystem.IsMacOS())
-                {
-                    startInfo.ArgumentList.Add("-f");
-                    startInfo.ArgumentList.Add("%Su");
-                }
-                else
-                {
-                    startInfo.ArgumentList.Add("-c");
-                    startInfo.ArgumentList.Add("%U");
-                }
-
+                List<string> arguments = OperatingSystem.IsMacOS() ? new List<string> { "-f", "%Su" } : new List<string> { "-c", "%U" };
                 for (int i = 0; i < count; i++)
                 {
-                    startInfo.ArgumentList.Add(entries[offset + i].FullPath);
+                    arguments.Add(entries[offset + i].FullPath);
                 }
 
-                Process process = new Process();
-                process.StartInfo = startInfo;
-                process.Start();
-
-                string output = process.StandardOutput.ReadToEnd();
-                process.WaitForExit();
-
-                if (process.ExitCode == 0)
+                ProcessResult commandResult = ProcessRunner.Run("stat", arguments);
+                if (commandResult.Success)
                 {
-                    string[] lines = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                    string[] lines = commandResult.GetOutputText().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
                     for (int i = 0; i < lines.Length; i++)
                     {
                         result.Add(lines[i]);
                     }
                 }
-
-                process.Dispose();
             }
             catch
             {

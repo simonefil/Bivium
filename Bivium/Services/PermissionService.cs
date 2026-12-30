@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -234,14 +233,14 @@ namespace Bivium.Services
         private void GetUnixPermissions(string path, PermissionModel model)
         {
             // Use stat to get permissions and owner
-            CommandResult commandResult;
+            ProcessResult commandResult;
             if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
             {
-                commandResult = this.RunCommand("stat", new List<string> { "-f", "%Lp %Su %Sg", path });
+                commandResult = ProcessRunner.Run("stat", new List<string> { "-f", "%Lp %Su %Sg", path });
             }
             else
             {
-                commandResult = this.RunCommand("stat", new List<string> { "-c", "%a %U %G", path });
+                commandResult = ProcessRunner.Run("stat", new List<string> { "-c", "%a %U %G", path });
             }
 
             if (!commandResult.Success)
@@ -249,7 +248,7 @@ namespace Bivium.Services
                 throw new IOException(commandResult.ErrorMessage);
             }
 
-            string statOutput = commandResult.Output;
+            string statOutput = commandResult.GetOutputText();
 
             bool parsed = false;
 
@@ -430,7 +429,7 @@ namespace Bivium.Services
             arguments.Add(ownerGroup);
             arguments.Add(path);
 
-            CommandResult commandResult = this.RunCommand("chown", arguments, cancellationToken);
+            ProcessResult commandResult = ProcessRunner.Run("chown", arguments, cancellationToken);
             if (!commandResult.Success)
             {
                 return FileOperationResult.Fail(commandResult.ErrorMessage);
@@ -627,98 +626,6 @@ namespace Bivium.Services
             }
 
             return result;
-        }
-
-        #endregion
-
-        #region Private Methods - Utility
-
-        /// <summary>
-        /// Runs a command without shell expansion and returns output plus exit status
-        /// </summary>
-        /// <param name="command">Command to run</param>
-        /// <param name="arguments">Command arguments</param>
-        /// <returns>Command result</returns>
-        private CommandResult RunCommand(string command, List<string> arguments, CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            CommandResult result = new CommandResult();
-
-            ProcessStartInfo startInfo = new ProcessStartInfo();
-            startInfo.FileName = command;
-            startInfo.RedirectStandardOutput = true;
-            startInfo.RedirectStandardError = true;
-            startInfo.UseShellExecute = false;
-            startInfo.CreateNoWindow = true;
-
-            for (int i = 0; i < arguments.Count; i++)
-            {
-                startInfo.ArgumentList.Add(arguments[i]);
-            }
-
-            Process process = new Process();
-            process.StartInfo = startInfo;
-            process.Start();
-
-            System.Threading.Tasks.Task<string> outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            System.Threading.Tasks.Task<string> errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-            try
-            {
-                process.WaitForExitAsync(cancellationToken).GetAwaiter().GetResult();
-                result.Output = outputTask.GetAwaiter().GetResult().Trim();
-                result.ErrorMessage = errorTask.GetAwaiter().GetResult().Trim();
-            }
-            catch (OperationCanceledException)
-            {
-                if (!process.HasExited)
-                    process.Kill(true);
-                throw;
-            }
-            result.ExitCode = process.ExitCode;
-
-            if (!result.Success && string.IsNullOrEmpty(result.ErrorMessage))
-            {
-                result.ErrorMessage = command + " failed with exit code " + result.ExitCode;
-            }
-
-            // Clean up
-            process.Dispose();
-
-            return result;
-        }
-
-        #endregion
-
-        #region Nested Classes
-
-        /// <summary>
-        /// Result of a spawned process
-        /// </summary>
-        private class CommandResult
-        {
-            #region Properties
-
-            /// <summary>
-            /// Standard output
-            /// </summary>
-            public string Output { get; set; } = "";
-
-            /// <summary>
-            /// Standard error or generated error message
-            /// </summary>
-            public string ErrorMessage { get; set; } = "";
-
-            /// <summary>
-            /// Process exit code
-            /// </summary>
-            public int ExitCode { get; set; } = 0;
-
-            /// <summary>
-            /// True if command exited successfully
-            /// </summary>
-            public bool Success => this.ExitCode == 0;
-
-            #endregion
         }
 
         #endregion

@@ -34,6 +34,11 @@ namespace Bivium.Controllers
         /// </summary>
         private readonly BiviumWorkspaceService _workspaceService;
 
+        /// <summary>
+        /// Converter of the images that not every browser can show
+        /// </summary>
+        private readonly IImageConversionService _imageConversionService;
+
         #endregion
 
         #region Constructor
@@ -43,10 +48,12 @@ namespace Bivium.Controllers
         /// </summary>
         /// <param name="securityService">Security service instance</param>
         /// <param name="workspaceService">Global workspace</param>
-        public FileTransferController(SecurityService securityService, BiviumWorkspaceService workspaceService)
+        /// <param name="imageConversionService">Image converter</param>
+        public FileTransferController(SecurityService securityService, BiviumWorkspaceService workspaceService, IImageConversionService imageConversionService)
         {
             this._securityService = securityService;
             this._workspaceService = workspaceService;
+            this._imageConversionService = imageConversionService;
         }
 
         #endregion
@@ -75,12 +82,13 @@ namespace Bivium.Controllers
         }
 
         /// <summary>
-        /// Serves an image or a video of the viewer inline, with Range header support for seeking
+        /// Serves an image or a video of the viewer inline, with Range header support for seeking.
+        /// HEIC and TIFF images are served as JPEG.
         /// </summary>
         /// <param name="path">Full file path (query parameter)</param>
         /// <returns>File content with its own type, or 415 for the other formats</returns>
         [HttpGet("view")]
-        public IActionResult View([FromQuery] string path)
+        public async System.Threading.Tasks.Task<IActionResult> ViewAsync([FromQuery] string path)
         {
             IActionResult error = this.ValidateFilePath(path);
             if (error != null)
@@ -89,7 +97,7 @@ namespace Bivium.Controllers
                 return this.StatusCode(415, "Format not supported by the viewer");
 
             FileInfo file = new FileInfo(path);
-            EntityTagHeaderValue entityTag = new EntityTagHeaderValue("\"" + file.LastWriteTimeUtc.Ticks.ToString("x") + "-" + file.Length.ToString("x") + "\"");
+            string version = file.LastWriteTimeUtc.Ticks.ToString("x") + "-" + file.Length.ToString("x");
 
             // The browser revalidates every time: a file replaced at the same path is never shown from the cache
             this.Response.Headers.CacheControl = "private, no-cache";
@@ -97,7 +105,22 @@ namespace Bivium.Controllers
             // SVG is a document: opened directly it gets an opaque origin with no scripts and no external resources
             if (contentType == ViewerMediaTypes.SVG_CONTENT_TYPE)
                 this.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
-            return this.PhysicalFile(path, contentType, file.LastWriteTimeUtc, entityTag, true);
+
+            if (ViewerMediaTypes.NeedsConversion(contentType))
+            {
+                // The tag differs from the one of the original, which the browser may hold from a time without conversion
+                EntityTagHeaderValue convertedTag = new EntityTagHeaderValue("\"" + version + "-jpeg\"");
+                if (this.Request.GetTypedHeaders().IfNoneMatch.Any(tag => tag.Compare(convertedTag, false)))
+                {
+                    this.Response.GetTypedHeaders().ETag = convertedTag;
+                    return this.StatusCode(304);
+                }
+                byte[] jpeg = await this._imageConversionService.ConvertToJpegAsync(path, this.HttpContext.RequestAborted);
+                if (jpeg != null)
+                    return this.File(jpeg, "image/jpeg", file.LastWriteTimeUtc, convertedTag);
+                // Without a conversion the original is still good for the browsers that can decode it
+            }
+            return this.PhysicalFile(path, contentType, file.LastWriteTimeUtc, new EntityTagHeaderValue("\"" + version + "\""), true);
         }
 
         /// <summary>
